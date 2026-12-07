@@ -15,6 +15,7 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
@@ -128,7 +129,17 @@ class ProvisioningEventTracker {
             val sslSocket: SSLSocket
             try {
                 val context = SSLContext.getInstance("TLS")
-                context.init(null, arrayOf(LabLoopbackTrustManager), java.security.SecureRandom())
+                val peerIsLoopback = runCatching {
+                    InetAddress.getByName(resolvedAddresses.first()).isLoopbackAddress
+                }.getOrDefault(false)
+                if (peerIsLoopback) {
+                    // The app's own lab server presents a self-signed certificate, so the
+                    // permissive trust manager is only installed for a loopback peer.
+                    context.init(null, arrayOf<TrustManager>(LabLoopbackTrustManager), java.security.SecureRandom())
+                } else {
+                    // A remote lab server has to present a certificate that the platform trusts.
+                    context.init(null, null, java.security.SecureRandom())
+                }
                 val factory = context.socketFactory as SSLSocketFactory
                 sslSocket = factory.createSocket(socket, resolvedAddresses.first(), port, true) as SSLSocket
                 sslSocket.enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
@@ -293,8 +304,9 @@ class ProvisioningEventTracker {
  * Trust manager used **only** for the app's own loopback self-test of the lab CWMP server.
  *
  * It accepts the self-signed lab certificate that the app generated itself so the five-stage
- * probe can complete. It is never used for connections to a remote host: the loopback restriction
- * is enforced in [checkServerTrusted].
+ * probe can complete. The caller checks that the peer really is a loopback address before this
+ * trust manager is installed; for every other target the platform trust manager is used, so a
+ * remote server has to present a certificate that the device already trusts.
  */
 private object LabLoopbackTrustManager : X509TrustManager {
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit

@@ -139,7 +139,9 @@ class SetupRunnerViewModel(
     }
 
     fun disconnect() {
-        container.adbConnectionManager.disconnect("Disconnected by the user")
+        viewModelScope.launch {
+            container.adbConnectionManager.disconnect("Disconnected by the user")
+        }
     }
 
     fun dismissAuthSimulator() {

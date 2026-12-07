@@ -230,13 +230,14 @@ class AdbConnectionManager(
         }
     }
 
-    fun disconnect(reason: String = "Disconnected by user") {
-        connectionMutex.tryLock()
-        try {
-            disconnectInternal(reason)
-        } finally {
-            if (connectionMutex.isLocked) connectionMutex.unlock()
-        }
+    /**
+     * Closes the current connection.
+     *
+     * The connection mutex is held for the whole operation, so a reconnect that is already in
+     * flight finishes before the session is torn down instead of racing with it.
+     */
+    suspend fun disconnect(reason: String = "Disconnected by user") {
+        connectionMutex.withLock { disconnectInternal(reason) }
     }
 
     private fun disconnectInternal(reason: String) {
