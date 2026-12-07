@@ -70,6 +70,9 @@ class StbAssetRepository(
         private const val TAG = "StbAssetRepo"
         private const val ASSET_DIR = "stb_apks"
         private const val PART_SUFFIX = ".part"
+
+        /** The file name used for an APK that the user imported from the phone. */
+        const val USER_IMPORT_FILE_NAME = "user_import.apk"
         private const val MAX_REDIRECTS = 5
         private const val LFS_POINTER_PREFIX = "version https://git-lfs.github.com/spec/v1"
         private const val BUFFER_SIZE = 64 * 1024
@@ -258,6 +261,59 @@ class StbAssetRepository(
             target.delete()
         }
         validation
+    }
+
+    /**
+     * Imports an APK that the user picked from the phone.
+     *
+     * No upstream expectation applies to a user import: the file only has to be a real APK.
+     * The signing certificate is still read and reported so the user can see who signed it.
+     */
+    suspend fun importUserApk(uri: Uri): AssetValidationResult = withContext(Dispatchers.IO) {
+        val target = userImportFile()
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output, BUFFER_SIZE) }
+            } ?: return@withContext AssetValidationResult.Invalid(
+                "The selected file could not be opened (the provider returned no stream).",
+            )
+        } catch (e: Exception) {
+            return@withContext AssetValidationResult.Invalid(
+                "Could not copy the selected file: ${e.message ?: e::class.java.simpleName}",
+            )
+        }
+        val validation = validateUserApk(target)
+        if (validation is AssetValidationResult.Invalid) {
+            target.delete()
+        }
+        validation
+    }
+
+    /** The file an APK imported by the user is written to. */
+    fun userImportFile(): File = File(assetDirectory(), USER_IMPORT_FILE_NAME)
+
+    /** Validates a user-supplied APK: it has to be a real, signed APK. */
+    fun validateUserApk(file: File): AssetValidationResult {
+        if (!file.exists() || file.length() == 0L) {
+            return AssetValidationResult.Invalid("The selected file is missing or empty.")
+        }
+        val zipIssue = validateZipContainer(file)
+        if (zipIssue != null) return AssetValidationResult.Invalid(zipIssue)
+        if (!hasEntry(file, "AndroidManifest.xml")) {
+            return AssetValidationResult.Invalid(
+                "The file is a ZIP archive but contains no AndroidManifest.xml, so it is not an APK.",
+            )
+        }
+        val signer = describeApkSigner(file)
+            ?: return AssetValidationResult.Invalid(
+                "The APK carries no readable signing certificate, so Android would refuse to install it.",
+            )
+        return AssetValidationResult.Valid(
+            sha256 = sha256(file),
+            sizeBytes = file.length(),
+            signerDescription = "${signer.subject} — ${signer.fingerprint.replace(":", "")}",
+            signerMatchesExpectation = true,
+        )
     }
 
     /**

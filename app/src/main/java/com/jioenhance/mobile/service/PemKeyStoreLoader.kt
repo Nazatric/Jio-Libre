@@ -135,13 +135,11 @@ object PemKeyStoreLoader {
             is org.bouncycastle.asn1.sec.ECPrivateKey ->
                 return converter.getPrivateKey(ecPrivateKeyToPrivateKeyInfo(raw))
             is PEMKeyPair -> {
-                val inner = raw.privateKey
-                return when (inner) {
-                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> converter.getPrivateKey(inner)
-                    is org.bouncycastle.asn1.sec.ECPrivateKey ->
-                        converter.getPrivateKey(ecPrivateKeyToPrivateKeyInfo(inner))
-                    else -> converter.getKeyPair(raw).private
-                }
+                // BouncyCastle hands back a PKCS#8 `PrivateKeyInfo` for every PEM key pair and
+                // converts a SEC1 EC key on the fly, so the info is used directly. The key pair
+                // conversion is the fallback for the older PKCS#1 shape.
+                return runCatching { converter.getPrivateKey(raw.privateKeyInfo) }
+                    .getOrElse { converter.getKeyPair(raw).private }
             }
         }
         throw IllegalArgumentException(

@@ -10,7 +10,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jioenhance.mobile.AppContainer
 import com.jioenhance.mobile.data.AssetValidationResult
 import com.jioenhance.mobile.data.StbAssetRepository
-import com.jioenhance.mobile.data.models.StbAssetId
 import com.jioenhance.mobile.data.models.VoiceCommandCatalog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -138,8 +137,7 @@ class EverydayHubViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(sideloadBusy = true, sideloadStatus = "Copying the selected APK…")
             val repository: StbAssetRepository = container.assetRepository
-            val temporaryAsset = StbAssetId.GOOGLE_CAST_RECEIVER
-            val validation = repository.importFromUri(temporaryAsset, uri)
+            val validation = repository.importUserApk(uri)
             when (validation) {
                 is AssetValidationResult.Invalid -> {
                     _uiState.value = _uiState.value.copy(
@@ -148,7 +146,7 @@ class EverydayHubViewModel(
                     )
                 }
                 is AssetValidationResult.Valid -> {
-                    val file = repository.localFileFor(temporaryAsset)
+                    val file = repository.userImportFile()
                     val remotePath = "/data/local/tmp/${file.name}"
                     _uiState.value = _uiState.value.copy(sideloadStatus = "Uploading ${file.name}…")
                     val push = container.adbConnectionManager.push(file, remotePath)
