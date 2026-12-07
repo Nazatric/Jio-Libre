@@ -190,13 +190,14 @@ class NextDnsApiClientTest {
 
     @Test
     fun `the linked IP refresh reports the server answer`() = runBlocking {
+        val heldCertificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
+            .build()
         val certificates = HandshakeCertificates.Builder()
-            .heldCertificate(
-                HeldCertificate.Builder()
-                    .addSubjectAlternativeName("localhost")
-                    .addSubjectAlternativeName("127.0.0.1")
-                    .build(),
-            )
+            .heldCertificate(heldCertificate)
+            // The held certificate is not trusted automatically, it has to be added explicitly.
+            .addTrustedCertificate(heldCertificate.certificate)
             .build()
         // The TLS mock server has to be created and configured before it is started.
         val tlsServer = MockWebServer()
