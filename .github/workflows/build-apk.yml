@@ -135,7 +135,18 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest 2>&1 | tee gradle-test.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: gradle-*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload unit test report
         if: always()
@@ -146,10 +157,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee gradle-debug.log
 
       - name: Build release APK
-        run: ./gradlew --no-daemon --stacktrace assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee gradle-release.log
 
       - name: Determine release signing state
         id: signing
@@ -199,6 +214,15 @@ jobs:
             cp app/build/outputs/apk/release/app-release-unsigned.apk artifacts/JioEnhance-Mobile-release-unsigned.apk
           fi
           ls -la artifacts
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: gradle-*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4

@@ -1,0 +1,203 @@
+package com.jioenhance.mobile.network
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Verifies the NextDNS REST client: credential handling, the rewrite lifecycle and the refusal to
+ * touch carrier production domains.
+ */
+class NextDnsApiClientTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var client: NextDnsApiClient
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        client = NextDnsApiClient(baseUrl = server.url("/").toString().trimEnd('/'))
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun `profile validation rejects malformed identifiers`() {
+        assertNotNull(NextDnsApiClient.validateProfileId(""))
+        assertNotNull(NextDnsApiClient.validateProfileId("ab"))
+        assertNotNull(NextDnsApiClient.validateProfileId("with space"))
+        assertNull(NextDnsApiClient.validateProfileId("ab12cd"))
+    }
+
+    @Test
+    fun `carrier production domains are refused`() {
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("acs.oss.jio.com"))
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("acs.oss.jio.com."))
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("something.jio.com"))
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname(""))
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("not a hostname"))
+        assertNull(NextDnsApiClient.validateAuthorizedLabHostname("acs-lab.home.arpa"))
+        assertNull(NextDnsApiClient.validateAuthorizedLabHostname("router.lan"))
+    }
+
+    @Test
+    fun `a valid profile is fetched with the API key header`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {"data":{"name":"Lab","setup":{"ipv4":["45.90.28.7","45.90.30.7"]}}}
+                """.trimIndent(),
+            ),
+        )
+        val result = client.verifyCredentialsAndFetchProfile("ab12cd", "secret-key")
+        assertTrue(result is NextDnsOperationResult.Success)
+        val summary = (result as NextDnsOperationResult.Success).value
+        assertEquals("Lab", summary.name)
+        assertEquals("45.90.28.7", summary.dnsIpv4Primary)
+        assertEquals("45.90.30.7", summary.dnsIpv4Secondary)
+        assertEquals("ab12cd.dns.nextdns.io", summary.dotHostname)
+
+        val request: RecordedRequest = server.takeRequest()
+        assertEquals("/profiles/ab12cd", request.path)
+        assertEquals("secret-key", request.getHeader("X-Api-Key"))
+    }
+
+    @Test
+    fun `a missing API key fails before any request is made`() = runBlocking {
+        val result = client.verifyCredentialsAndFetchProfile("ab12cd", "")
+        assertTrue(result is NextDnsOperationResult.Failure)
+        assertEquals("missing_api_key", (result as NextDnsOperationResult.Failure).errorCode)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `an unauthorised response is mapped to a readable message`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"errors":[{"code":"unauthorized"}]}"""))
+        val result = client.verifyCredentialsAndFetchProfile("ab12cd", "bad-key")
+        assertTrue(result is NextDnsOperationResult.Failure)
+        val failure = result as NextDnsOperationResult.Failure
+        assertEquals(401, failure.httpStatus)
+        assertTrue(failure.userMessage.contains("Authentication rejected"))
+    }
+
+    @Test
+    fun `rewrites are listed and parsed`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {"data":[
+                  {"id":"abc","name":"acs-lab.home.arpa","type":"A","content":"192.168.29.180"},
+                  {"id":"def","name":"other.home.arpa","type":"A","content":"192.168.29.181"}
+                ]}
+                """.trimIndent(),
+            ),
+        )
+        val result = client.listRewrites("ab12cd", "secret-key")
+        assertTrue(result is NextDnsOperationResult.Success)
+        val rewrites = (result as NextDnsOperationResult.Success).value
+        assertEquals(2, rewrites.size)
+        assertEquals("abc", rewrites[0].id)
+        assertEquals("192.168.29.180", rewrites[0].content)
+    }
+
+    @Test
+    fun `a rewrite is created and verified`() = runBlocking {
+        // 1. list (no existing rewrite)  2. create  3. verify by listing again
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"id":"newid","name":"acs-lab.home.arpa","content":"192.168.29.180"}}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":[{"id":"newid","name":"acs-lab.home.arpa","type":"A","content":"192.168.29.180"}]}""",
+            ),
+        )
+        val result = client.upsertLabRewrite("ab12cd", "secret-key", "acs-lab.home.arpa", "192.168.29.180")
+        assertTrue(result is NextDnsOperationResult.Success)
+        assertEquals("newid", (result as NextDnsOperationResult.Success).value.id)
+
+        val create = server.takeRequest()
+        assertEquals("/profiles/ab12cd/rewrites", create.path)
+        assertEquals("POST", create.method)
+        val body = create.body.readUtf8()
+        assertTrue(body.contains("acs-lab.home.arpa"))
+        assertTrue(body.contains("192.168.29.180"))
+    }
+
+    @Test
+    fun `an existing rewrite is deleted before the new one is created`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":[{"id":"old","name":"acs-lab.home.arpa","type":"A","content":"192.168.29.10"}]}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{}}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"id":"new","name":"acs-lab.home.arpa","content":"192.168.29.180"}}""",
+            ),
+        )
+        val result = client.upsertLabRewrite("ab12cd", "secret-key", "acs-lab.home.arpa", "192.168.29.180")
+        assertTrue(result is NextDnsOperationResult.Success)
+        assertEquals("new", (result as NextDnsOperationResult.Success).value.id)
+
+        val delete = server.takeRequest()
+        assertEquals("/profiles/ab12cd/rewrites/old", delete.path)
+        assertEquals("DELETE", delete.method)
+    }
+
+    @Test
+    fun `a carrier hostname is refused before any request is made`() = runBlocking {
+        val result = client.upsertLabRewrite("ab12cd", "secret-key", "acs.oss.jio.com", "192.168.29.180")
+        assertTrue(result is NextDnsOperationResult.Failure)
+        assertEquals("unauthorized_hostname", (result as NextDnsOperationResult.Failure).errorCode)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a public target address is refused`() = runBlocking {
+        val result = client.upsertLabRewrite("ab12cd", "secret-key", "acs-lab.home.arpa", "8.8.8.8")
+        assertTrue(result is NextDnsOperationResult.Failure)
+        assertEquals("invalid_target_ip", (result as NextDnsOperationResult.Failure).errorCode)
+    }
+
+    @Test
+    fun `the linked IP URL must be https`() = runBlocking {
+        val result = client.refreshLinkedIp("http://link-ip.nextdns.io/abc")
+        assertTrue(result is NextDnsOperationResult.Failure)
+        assertEquals("insecure_url", (result as NextDnsOperationResult.Failure).errorCode)
+    }
+
+    @Test
+    fun `the linked IP refresh reports the server answer`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("OK"))
+        val result = client.refreshLinkedIp(server.url("/link").toString())
+        assertTrue(result is NextDnsOperationResult.Success)
+        assertEquals("OK", (result as NextDnsOperationResult.Success).value)
+    }
+
+    @Test
+    fun `the API key is never part of the error message`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        val result = client.verifyCredentialsAndFetchProfile("ab12cd", "super-secret-key")
+        assertTrue(result is NextDnsOperationResult.Failure)
+        val failure = result as NextDnsOperationResult.Failure
+        assertFalse(failure.userMessage.contains("super-secret-key"))
+        assertNull(failure.userMessage.takeIf { it.contains("super-secret-key") })
+    }
+}
