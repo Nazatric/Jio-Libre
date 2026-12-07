@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">JioEnhance Mobile</string>
+    <string name="tr069_channel_name">CWMP Lab Diagnostic Server</string>
+    <string name="tr069_channel_desc">Runs local CWMP TLS diagnostic server on ports 8443/9443 for authorized lab environments.</string>
+    <string name="adb_channel_name">Jio STB Wireless ADB</string>
+    <string name="adb_channel_desc">Maintains persistent Wireless ADB connection and setup progress with your Jio Set-Top Box.</string>
+</resources>

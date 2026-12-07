@@ -1,0 +1,24 @@
+# Android & Gradle generated directories
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+
+# Signing credentials & private keys (NEVER commit)
+keys/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*private*.pem
+*_key.pem
+acs_chain.pem
+forged_chain.pem
+
+# Downloaded / cached third-party APKs
+stb_apks/
+*.apk
+!app/src/test/resources/*.apk
