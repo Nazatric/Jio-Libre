@@ -200,7 +200,6 @@ class NextDnsApiClientTest {
             .build()
         // The TLS mock server has to be created and configured before it is started.
         val tlsServer = MockWebServer()
-        tlsServer.hostName = "localhost"
         tlsServer.useHttps(certificates.sslSocketFactory(), false)
         tlsServer.start()
         try {
