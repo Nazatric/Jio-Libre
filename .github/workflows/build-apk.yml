@@ -154,6 +154,10 @@ jobs:
           python3 scripts/emit_gradle_annotations.py gradle-test.log || true
           exit $status
 
+      - name: Report the unit test failures
+        if: always()
+        run: python3 scripts/emit_test_report_annotations.py
+
       - name: Build debug APK
         shell: bash
         run: |
