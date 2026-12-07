@@ -92,12 +92,12 @@ object PemKeyStoreLoader {
         }
         return try {
             val probe = "JioEnhance".toByteArray()
-            val signer = Signature.getInstance(algorithm)
+            val signer = Signature.getInstance(algorithm, BouncyCastleProvider.PROVIDER_NAME)
             signer.initSign(key)
             signer.update(probe)
             val signature = signer.sign()
 
-            val verifier = Signature.getInstance(algorithm)
+            val verifier = Signature.getInstance(algorithm, BouncyCastleProvider.PROVIDER_NAME)
             verifier.initVerify(certificate.publicKey)
             verifier.update(probe)
             verifier.verify(signature)
