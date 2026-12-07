@@ -17,7 +17,7 @@ class PemKeyStoreLoaderTest {
         assertTrue(generated.privateKeyPem.contains("BEGIN PRIVATE KEY"))
         assertTrue(generated.certificatePem.contains("BEGIN CERTIFICATE"))
         assertTrue(generated.description.selfSigned)
-        assertTrue(generated.description.sha256Fingerprint.length() == 95)
+        assertTrue(generated.description.sha256Fingerprint.length == 95)
 
         val loaded = PemKeyStoreLoader.load(generated.privateKeyPem, generated.certificatePem)
         assertEquals(1, loaded.chain.size)

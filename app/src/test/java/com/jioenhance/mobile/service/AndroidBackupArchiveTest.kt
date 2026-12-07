@@ -60,11 +60,9 @@ class AndroidBackupArchiveTest {
         header[109] = '0'.code.toByte()
         header[110] = '0'.code.toByte()
         header[111] = '0'.code.toByte()
-        header[116..124].copyOf(8).also { block ->
-            val sizeBytes = size.toByteArray()
-            System.arraycopy(sizeBytes, 0, block, 0, sizeBytes.size)
-            System.arraycopy(block, 0, header, 116, 8)
-        }
+        // The tar header stores the entry size as an octal string at offset 124.
+        val sizeBytes = size.toByteArray()
+        System.arraycopy(sizeBytes, 0, header, 124, sizeBytes.size)
         header[156] = type.code.toByte()
         // The checksum field is filled with spaces while the checksum is computed.
         for (i in 148 until 156) header[i] = ' '.code.toByte()

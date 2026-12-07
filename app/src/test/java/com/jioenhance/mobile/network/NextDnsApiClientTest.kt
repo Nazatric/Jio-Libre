@@ -203,7 +203,7 @@ class NextDnsApiClientTest {
         val httpsClient = NextDnsApiClient(
             baseUrl = server.url("/").toString().trimEnd('/'),
             httpClient = OkHttpClient.Builder()
-                .sslSocketFactory(certificates.sslSocketFactory(), certificates.trustManager())
+                .sslSocketFactory(certificates.sslSocketFactory(), certificates.trustManager)
                 .build(),
         )
         val result = httpsClient.refreshLinkedIp(server.url("/link").toString())
