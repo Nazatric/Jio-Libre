@@ -54,7 +54,7 @@ likely patches TR-069 (STB-JHSD200-11.4.5, November 2026 or newer).
 ./gradlew assembleDebug
 ```
 
-`compileSdk 37` (`platforms;android-37.0`), `build-tools;37.0.0`, JDK 21, AGP 9.3.2 with
+`compileSdk 37.1` (`platforms;android-37.1`), `build-tools;37.0.0`, JDK 21, AGP 9.3.2 with
 built-in Kotlin, Gradle 9.7.1.
 
 The release build uses the `JIOENHANCE_KEYSTORE_PATH`, `JIOENHANCE_KEYSTORE_PASSWORD`,
