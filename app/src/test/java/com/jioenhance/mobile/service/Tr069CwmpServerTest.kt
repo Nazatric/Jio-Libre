@@ -29,6 +29,8 @@ class Tr069CwmpServerTest {
         val inform = """
             <?xml version="1.0" encoding="UTF-8"?>
             <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                               xmlns:soapenc="http://schemas.xmlsoap.org/soap/encoding/"
+                               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                                xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
               <soapenv:Header><cwmp:ID soapenv:mustUnderstand="1">7</cwmp:ID></soapenv:Header>
               <soapenv:Body>

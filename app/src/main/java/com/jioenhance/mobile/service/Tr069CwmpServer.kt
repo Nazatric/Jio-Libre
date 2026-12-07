@@ -454,20 +454,22 @@ class Tr069CwmpServer(
         val result = mutableMapOf<String, String>()
         val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
         factory.isNamespaceAware = true
-        runCatching {
-            val document = factory.newDocumentBuilder()
+        val document = try {
+            factory.newDocumentBuilder()
                 .parse(ByteArrayInputStream(xml.toByteArray(StandardCharsets.UTF_8)))
-            val root = document.documentElement ?: return@runCatching
-            val nodes = root.getElementsByTagName("*")
-            for (i in 0 until nodes.length) {
-                val node = nodes.item(i) as? Element ?: continue
-                if (node.childNodes.length != 1) continue
-                val child = node.firstChild
-                if (child.nodeType != Node.TEXT_NODE) continue
-                val name = node.localName ?: node.nodeName.substringAfter(':')
-                if (!result.containsKey(name)) {
-                    result[name] = child.nodeValue?.trim().orEmpty()
-                }
+        } catch (e: Exception) {
+            throw IllegalArgumentException("The Inform document is not well-formed XML: ${e.message}", e)
+        }
+        val root = document.documentElement ?: return result
+        val nodes = root.getElementsByTagName("*")
+        for (i in 0 until nodes.length) {
+            val node = nodes.item(i) as? Element ?: continue
+            if (node.childNodes.length != 1) continue
+            val child = node.firstChild
+            if (child.nodeType != Node.TEXT_NODE) continue
+            val name = node.localName ?: node.nodeName.substringAfter(':')
+            if (!result.containsKey(name)) {
+                result[name] = child.nodeValue?.trim().orEmpty()
             }
         }
         return result

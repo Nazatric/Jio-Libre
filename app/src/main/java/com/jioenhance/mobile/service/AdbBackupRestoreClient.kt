@@ -55,7 +55,7 @@ class AdbBackupRestoreClient {
         }
         if (header.encrypted) {
             return BackupRestoreResult.Failed(
-                "The archive is password-protected ('${header.payload}'). " +
+                "The archive is password-protected ('${header.encryptionMethod}'). " +
                     "Encrypted `adb restore` payloads are not supported by this client.",
                 null,
             )

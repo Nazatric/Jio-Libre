@@ -197,18 +197,25 @@ class NextDnsApiClientTest {
                     .build(),
             )
             .build()
-        server.useHttps(certificates.sslSocketFactory(), false)
-        server.enqueue(MockResponse().setResponseCode(200).setBody("OK"))
+        // The TLS mock server has to be created and configured before it is started.
+        val tlsServer = MockWebServer()
+        tlsServer.useHttps(certificates.sslSocketFactory(), false)
+        tlsServer.start()
+        try {
+            tlsServer.enqueue(MockResponse().setResponseCode(200).setBody("OK"))
 
-        val httpsClient = NextDnsApiClient(
-            baseUrl = server.url("/").toString().trimEnd('/'),
-            httpClient = OkHttpClient.Builder()
-                .sslSocketFactory(certificates.sslSocketFactory(), certificates.trustManager)
-                .build(),
-        )
-        val result = httpsClient.refreshLinkedIp(server.url("/link").toString())
-        assertTrue(result is NextDnsOperationResult.Success)
-        assertEquals("OK", (result as NextDnsOperationResult.Success).value)
+            val httpsClient = NextDnsApiClient(
+                baseUrl = tlsServer.url("/").toString().trimEnd('/'),
+                httpClient = OkHttpClient.Builder()
+                    .sslSocketFactory(certificates.sslSocketFactory(), certificates.trustManager)
+                    .build(),
+            )
+            val result = httpsClient.refreshLinkedIp(tlsServer.url("/link").toString())
+            assertTrue(result is NextDnsOperationResult.Success)
+            assertEquals("OK", (result as NextDnsOperationResult.Success).value)
+        } finally {
+            tlsServer.shutdown()
+        }
     }
 
     @Test
