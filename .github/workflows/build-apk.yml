@@ -37,18 +37,42 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::No Android SDK found at '$SDK_ROOT'."
+            ls -d /usr/local/lib/android/sdk 2>/dev/null || true
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found in $SDK_ROOT/cmdline-tools."
+            exit 1
+          fi
+          chmod +x "$SDKMANAGER"
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools"
+          "$SDKMANAGER" --list_installed
 
       - name: Install SDK packages
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)"
           # The app compiles against API 37 with the minor revision 1. The exact package name
           # differs between SDK repository revisions, so every known alias is attempted.
           installed=""
           for pkg in "platforms;android-37.1" "platforms;android-37"; do
-            if sdkmanager "$pkg" > /dev/null 2>&1; then
+            if "$SDKMANAGER" "$pkg" > /dev/null 2>&1; then
               installed="$pkg"
               echo "Installed $pkg"
               break
@@ -57,14 +81,17 @@ jobs:
           if [ -z "$installed" ]; then
             echo "::error::Could not install a compileSdk 37 platform."
             echo "Available platforms:"
-            sdkmanager --list | grep -E "platforms;android-3[6-9]" || true
+            "$SDKMANAGER" --list 2>/dev/null | grep -E "platforms;android-" | head -40 || true
             exit 1
           fi
-          # Build tools: use the newest 37.x that the repository offers, otherwise the newest 36.x.
-          if ! sdkmanager "build-tools;37.0.0" > /dev/null 2>&1; then
-            sdkmanager "build-tools;36.0.0" > /dev/null 2>&1 || true
-          fi
-          sdkmanager --list_installed
+          # Build tools: prefer the matching major version, fall back to the newest stable one.
+          for tools in "build-tools;37.0.0" "build-tools;36.0.0" "build-tools;35.0.1"; do
+            if "$SDKMANAGER" "$tools" > /dev/null 2>&1; then
+              echo "Installed $tools"
+              break
+            fi
+          done
+          "$SDKMANAGER" --list_installed
 
       - name: Cache Gradle and Android build caches
         uses: actions/cache@v4
