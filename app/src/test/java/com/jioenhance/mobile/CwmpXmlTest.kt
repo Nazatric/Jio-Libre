@@ -95,8 +95,9 @@ class CwmpXmlTest {
     @Test
     fun networkCheckIsAesCbcFtth() {
         val json = CwmpXml.networkCheckBody()
-        val encoded = Regex("\"Network\":\"([^\"]+)\"").find(json)?.groupValues?.get(1)
-        assertNotNull(encoded)
+        val encoded = requireNotNull(
+            Regex("\"Network\":\"([^\"]+)\"").find(json)?.groupValues?.get(1)
+        )
 
         val raw = Base64.getDecoder().decode(encoded)
         assertEquals(16 + 16, raw.size)
