@@ -196,3 +196,71 @@ Inspected directly from `flyfishxu/Kadb` (`2.1.5`):
 | Updating `voiceassist_base.apk` v4.2.0.1 on Android 9 (`SDK 28`) STBs | APK has `minSdkVersion=29`; Android 9 PackageManager rejects it with `INSTALL_FAILED_OLDER_SDK`. | Detected via `ro.build.version.sdk`; skipped cleanly on API 28 while keeping stock Android 9 voice recognition service active. |
 | Missing `GoogleCast_v1.68.410410_armeabi-v7a.apk` in `stb-enhance/apks/` | File is referenced conditionally in `1_CLICK_FULL_SETUP.sh` (`if [ -f ... ]`) but is not present in upstream `stb-enhance/apks/`. | Phase 7 enables preinstalled `com.google.android.apps.mediashell` on the STB, installs `CastDiscoverySwitch.apk`, allows optional user SAF APK import if `mediashell` is absent, and verifies actual running service & port `:8008`/`:8009` before reporting Cast operational. |
 | Restoring app user-data after `pm uninstall` (without `-k`) | `cmd package install-existing` restores the system APK, not deleted `/data/data/<pkg>` state. | App uses non-destructive `pm disable-user --user 0` by default (and `-k` when uninstall-for-user is explicitly selected) and warns users before any package removal. |
+
+---
+
+## 10. Build, Toolchain & Verification Report (added after the first successful CI run)
+
+The first full build was executed in GitHub Actions (`Build APK` workflow) because the sandbox has
+no Android SDK and no access to Maven Central or the Gradle distribution servers. The findings
+below were all confirmed against the real repositories and are now enforced by the build.
+
+### 10.1 Toolchain
+
+| Component | Version | Note |
+| :--- | :--- | :--- |
+| Gradle | 9.6.0 | Wrapper checked in. |
+| Android Gradle Plugin | 9.4.1 | `compileSdk = 37` with `minorApiLevel = 1`; the CI installs `platforms;android-37.1` and falls back to `platforms;android-37`. |
+| Kotlin | 2.4.21 | |
+| KSP | 2.3.14 | `symbol-processing-common-deps` pulls `kotlin-stdlib 2.4.0`, which confirms the Kotlin line. |
+| JDK | 21 for the build, **25 for the unit tests** | Robolectric ships its Android runtime jars as JVM 25 class files; running the tests on JDK 21 fails with `UnsupportedClassVersionError` inside Robolectric's class loader. |
+| Compose BOM | 2026.11.01 | `2026.11.00` does not exist. |
+| Material 3 | 1.5.0 | `LinearWavyProgressIndicator` and `MaterialExpressiveTheme` are stable in this release; `LoadingIndicator` is still experimental. |
+
+### 10.2 Published artifacts that differ from the expected versions
+
+| Dependency | Expected | Published | Resolution |
+| :--- | :--- | :--- | :--- |
+| `com.flyfishxu:kadb` | 2.1.5 | 2.1.5 | Used as-is. |
+| `com.flyfishxu:kadb-mdns` | 2.1.5 | **2.1.4 is the newest published version** | The `kadb-mdns` sources are byte-identical between the 2.1.4 and 2.1.5 tags (only `build.gradle.kts` changed) and the module does not depend on the core artifact, so 2.1.4 is used with `kadb` 2.1.5. |
+
+### 10.3 Verified upstream asset hashes
+
+`scripts/verify_upstream_assets.py` downloads the 18 upstream assets from
+`raw.githubusercontent.com/Adityaraj3136/stb-enhance/main` and checks them against the pinned
+SHA-256 digests and sizes. The check passes in CI: the upstream repository still stores the
+binaries as regular Git blobs, **not** as Git LFS pointers, so the runtime LFS-pointer rejection in
+`StbAssetRepository` is a guard against a future mirror change rather than a workaround for the
+current upstream.
+
+### 10.4 The real `adb backup` header layout
+
+The upstream `monet_backup.ab` was inspected byte by byte:
+
+```
+41 4E 44 52 4F 49 44 20 42 41 43 4B 55 50 0A   "ANDROID BACKUP\n"
+35 0A                                          "5\n"        <- version
+31 0A                                          "1\n"        <- compressed
+6E 6F 6E 65 0A                                "none\n"     <- encryption method
+78 9C ...                                      deflate stream
+```
+
+The third header line is the **compression** flag and the fourth line is the **encryption method**
+(`none`, or `AES-256` with the password on a fifth line). The first implementation of
+`AndroidBackupArchive.parseHeader` had these two fields swapped, which reported an unencrypted
+archive as encrypted; the parser now follows the layout above and is covered by unit tests that
+build archives in exactly this format.
+
+### 10.5 What the CI run proves
+
+The `Build APK` workflow now completes end to end:
+
+* `testDebugUnitTest` — 63 tests, all green.
+* `assembleDebug` and `assembleRelease` — both succeed; the release APK is produced unsigned
+  unless the repository signing secrets are present.
+* `JioEnhance-Mobile-apks` artifact — the debug and the release APK.
+
+**Not yet proven:** the app has not been exercised against a physical `JMSD200A`. The ADB restore
+exchange in particular (`AdbBackupRestoreClient`) still needs a device-side validation of the
+`restore:` greeting and of the archive framing; the client refuses to report success unless the
+server answers with an explicit status line.
