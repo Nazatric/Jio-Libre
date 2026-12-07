@@ -107,6 +107,13 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = providers.gradleProperty("testHeap").orElse("1536m").get()
+                // Robolectric ships its Android runtime jars as JVM 25 class files, so the unit
+                // tests have to run on a JDK 25 toolchain.
+                it.javaLauncher.set(
+                    javaToolchains.launcherFor {
+                        languageVersion.set(JavaLanguageVersion.of(25))
+                    }
+                )
             }
         }
     }

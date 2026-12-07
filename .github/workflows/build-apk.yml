@@ -30,11 +30,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up JDK 25 for the unit test toolchain
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Remember the JDK 25 location
+        run: echo "JIOENHANCE_JDK25=$JAVA_HOME" >> "$GITHUB_ENV"
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Register the JDK 25 toolchain
+        run: |
+          mkdir -p "$GRADLE_USER_HOME"
+          {
+            echo "org.gradle.java.installations.paths=$JIOENHANCE_JDK25"
+            echo "org.gradle.java.installations.auto-download=false"
+          } >> "$GRADLE_USER_HOME/gradle.properties"
 
       - name: Locate the Android SDK
         shell: bash
