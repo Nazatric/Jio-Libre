@@ -13,6 +13,7 @@ import com.jioenhance.mobile.data.models.StbPackageCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import java.io.File
 
 /**
  * Events emitted while the 1-Click setup runner executes.

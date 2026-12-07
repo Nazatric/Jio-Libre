@@ -16,6 +16,7 @@ import org.bouncycastle.openssl.PEMParser
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.io.ByteArrayInputStream
+import java.io.StringReader
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -91,11 +92,11 @@ object PemKeyStoreLoader {
         val trimmed = pem.trim()
         require(trimmed.isNotEmpty()) { "The private key file is empty." }
         val converter = JcaPEMKeyConverter().setProvider(BouncyCastleProvider())
-        PEMParser(ByteArrayInputStream(trimmed.toByteArray())).use { parser ->
+        PEMParser(StringReader(trimmed)).use { parser ->
             var obj = parser.readObject()
             while (obj != null) {
                 when (obj) {
-                    is PEMKeyPair -> return converter.getKeyPair(obj)
+                    is PEMKeyPair -> return converter.getKeyPair(obj).private
                     is PrivateKeyInfoHolder -> return converter.getPrivateKey(obj.info)
                     is org.bouncycastle.asn1.pkcs.PrivateKeyInfo ->
                         return converter.getPrivateKey(obj)
@@ -113,7 +114,7 @@ object PemKeyStoreLoader {
     fun parseCertificates(pem: String): List<X509Certificate> {
         val certificates = mutableListOf<X509Certificate>()
         val converter = JcaX509CertificateConverter().setProvider(BouncyCastleProvider())
-        PEMParser(ByteArrayInputStream(pem.trim().toByteArray())).use { parser ->
+        PEMParser(StringReader(pem.trim())).use { parser ->
             var obj = parser.readObject()
             while (obj != null) {
                 if (obj is org.bouncycastle.cert.X509CertificateHolder) {

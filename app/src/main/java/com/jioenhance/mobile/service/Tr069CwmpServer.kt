@@ -107,9 +107,17 @@ class Tr069CwmpServer(
             val opened = mutableListOf<SSLServerSocket>()
             for (port in config.tlsPorts) {
                 val socket = if (socketFactory != null) {
-                    socketFactory.createServerSocket(port, 32, InetAddress.getByName(config.bindAddress))
+                    socketFactory.createServerSocket(
+                        port,
+                        32,
+                        InetAddress.getByName(config.bindAddress),
+                    ) as SSLServerSocket
                 } else {
-                    SSLServerSocketFactory.getDefault().createServerSocket(port, 32, InetAddress.getByName(config.bindAddress))
+                    SSLServerSocketFactory.getDefault().createServerSocket(
+                        port,
+                        32,
+                        InetAddress.getByName(config.bindAddress),
+                    ) as SSLServerSocket
                 }
                 socket.enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
                 socket.needClientAuth = false
