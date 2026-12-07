@@ -2,7 +2,6 @@ package com.jioenhance.mobile.service
 
 import android.util.Log
 import com.flyfishxu.kadb.Kadb
-import okio.source
 import java.io.File
 import java.io.IOException
 
@@ -94,7 +93,7 @@ class AdbBackupRestoreClient {
                 stream.sink.writeUtf8("RESTORE $token $packageArg\n")
                 stream.sink.flush()
 
-                stream.sink.writeAll(tarPayload.source())
+                stream.sink.write(tarPayload)
                 stream.sink.flush()
 
                 val status = stream.source.readUtf8Line()?.trim()

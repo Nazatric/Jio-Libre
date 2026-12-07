@@ -187,7 +187,8 @@ enum class StbAssetId(
     val minSdk: Int,
     val expectedSizeBytes: Long?,
     val expectedSha256: String?,
-    val expectedSignerSha256: String?,
+    /** The SHA-256 fingerprint of the signing certificate, when it could be verified upstream. */
+    val expectedSignerSha256: String? = null,
     val relativeUpstreamPath: String,
     val officialProjectUrl: String?,
     val selectableInPhase9: Boolean,

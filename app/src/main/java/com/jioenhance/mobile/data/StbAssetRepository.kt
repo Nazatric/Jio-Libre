@@ -156,7 +156,7 @@ class StbAssetRepository(
 
                     val buffer = ByteArray(BUFFER_SIZE)
                     var total = startOffset
-                    var lfsProbe = ByteArrayOutputStreamLimited()
+                    val lfsProbe = ByteArrayOutputStreamLimited(LFS_POINTER_PREFIX.length)
                     body.byteStream().use { input ->
                         RandomAccessFile(partial, "rw").use { raf ->
                             raf.seek(startOffset)
