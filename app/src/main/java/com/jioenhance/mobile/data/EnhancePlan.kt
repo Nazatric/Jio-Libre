@@ -60,10 +60,25 @@ data class EnhancePhase(
 
 object EnhancePlan {
 
-    fun build(preset: RunPreset, selectedApps: Set<String>): List<EnhancePhase> = when (preset) {
-        RunPreset.FULL -> full(selectedApps)
+    fun build(
+        preset: RunPreset,
+        selectedApps: Set<String>,
+        preserveTr069: Boolean = false
+    ): List<EnhancePhase> = when (preset) {
+        RunPreset.FULL -> full(selectedApps, preserveTr069)
         RunPreset.VOICE_ONLY -> voiceOnly()
-        RunPreset.DEBLOAT_ONLY -> debloatOnly()
+        RunPreset.DEBLOAT_ONLY -> debloatOnly(preserveTr069)
+    }
+
+    /**
+     * `1_CLICK_FULL_SETUP.sh` uninstalls every telemetry package. The app exposes a
+     * "keep TR-069" switch for JHS units where `com.jio.tr069client` is what reopens ADB on a
+     * cold boot, so that one package can be left in place.
+     */
+    private fun addTelemetry(target: MutableList<EnhanceTask>, preserveTr069: Boolean) {
+        StbPackages.telemetry
+            .filterNot { preserveTr069 && it == StbPackages.TR069 }
+            .forEach { target += uninstall(it) }
     }
 
     private fun shell(label: String, command: String, ignore: Boolean = true) =
@@ -107,16 +122,16 @@ object EnhancePlan {
             "*) settings put secure enabled_notification_listeners \"\$cur:$listener\" ;; esac"
     )
 
-    private fun full(selectedApps: Set<String>): List<EnhancePhase> {
+    private fun full(selectedApps: Set<String>, preserveTr069: Boolean): List<EnhancePhase> {
         val phases = mutableListOf<EnhancePhase>()
 
-        // ---------------------------------------------------------------- Phase 1
+        // -------------------------------------------------------------------------------- Phase 1
         val phase1 = mutableListOf<EnhanceTask>()
         phase1 += settingsPut("global", "ota_disable_automatic_update", "1")
         phase1 += settingsPut("secure", "jio_software_update_download", "0")
         phase1 += settingsPut("global", "development_settings_enabled", "1")
         phase1 += settingsPut("global", "adb_allowed_connection_time", "0")
-        StbPackages.telemetry.forEach { phase1 += uninstall(it) }
+        addTelemetry(phase1, preserveTr069)
         phases += EnhancePhase(
             1,
             "Telemetry, OTA and remote exploits",
@@ -482,13 +497,13 @@ object EnhancePlan {
         )
     }
 
-    private fun debloatOnly(): List<EnhancePhase> {
+    private fun debloatOnly(preserveTr069: Boolean): List<EnhancePhase> {
         val step1 = mutableListOf<EnhanceTask>()
         step1 += settingsPut("global", "ota_disable_automatic_update", "1")
         step1 += settingsPut("secure", "jio_software_update_download", "0")
         step1 += settingsPut("global", "development_settings_enabled", "1")
         step1 += settingsPut("global", "adb_allowed_connection_time", "0")
-        StbPackages.telemetry.forEach { step1 += uninstall(it) }
+        addTelemetry(step1, preserveTr069)
 
         val step2 = mutableListOf<EnhanceTask>()
         StbPackages.bloatUninstallDebloatOnly.forEach { step2 += uninstall(it) }

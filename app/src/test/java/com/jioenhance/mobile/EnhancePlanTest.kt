@@ -39,6 +39,23 @@ class EnhancePlanTest {
     }
 
     @Test
+    fun tr069IsRemovedByDefaultAndKeptWhenPreserved() {
+        val removed = allCommands(EnhancePlan.build(RunPreset.FULL, emptySet()))
+        assertTrue(removed.contains("pm uninstall -k --user 0 ${StbPackages.TR069}"))
+
+        val kept = allCommands(
+            EnhancePlan.build(RunPreset.FULL, emptySet(), preserveTr069 = true)
+        )
+        assertFalse(kept.contains("pm uninstall -k --user 0 ${StbPackages.TR069}"))
+        assertTrue(kept.contains("pm uninstall -k --user 0 com.jio.httpupdate"))
+
+        val debloat = allCommands(
+            EnhancePlan.build(RunPreset.DEBLOAT_ONLY, emptySet(), preserveTr069 = true)
+        )
+        assertFalse(debloat.contains("pm uninstall -k --user 0 ${StbPackages.TR069}"))
+    }
+
+    @Test
     fun debloatOnlyAddsStoreAndHotelLauncher() {
         val plan = EnhancePlan.build(RunPreset.DEBLOAT_ONLY, emptySet())
         assertEquals(5, plan.size)

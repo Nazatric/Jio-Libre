@@ -10,9 +10,12 @@ package com.jioenhance.mobile.data
  */
 object StbPackages {
 
+    /** The TR-069 client reopens ADB after a cold boot on JHS units. */
+    const val TR069 = "com.jio.tr069client"
+
     /** Phase 1: carrier telemetry, force update daemons and remote exploits. */
     val telemetry: List<String> = listOf(
-        "com.jio.tr069client",
+        TR069,
         "com.rjil.jio.stb.commandreceiver",
         "com.jio.httpupdate",
         "com.jio.usbupdate",

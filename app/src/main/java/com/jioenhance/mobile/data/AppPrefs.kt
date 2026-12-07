@@ -36,7 +36,10 @@ class AppPrefs(context: Context) {
         set(value) = prefs.edit().putStringSet("selected_apps", value).apply()
 
     var preserveTr069: Boolean
-        get() = prefs.getBoolean("preserve_tr069", true)
+        get() = prefs.getBoolean(
+            "preserve_tr069",
+            StbModel.fromName(modelName).preserveTr069ByDefault
+        )
         set(value) = prefs.edit().putBoolean("preserve_tr069", value).apply()
 
     var lastScreenshotPath: String

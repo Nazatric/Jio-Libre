@@ -116,7 +116,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setModel(model: StbModel) {
         prefs.modelName = model.name
-        _state.update { it.copy(model = model) }
+        _state.update { it.copy(model = model, preserveTr069 = prefs.preserveTr069) }
     }
 
     fun setPreset(preset: RunPreset) {
@@ -334,7 +334,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         setupJob = viewModelScope.launch {
             val active = ensureSession() ?: return@launch
-            val plan = EnhancePlan.build(preset, selected)
+            val plan = EnhancePlan.build(preset, selected, _state.value.preserveTr069)
             SetupBus.begin(preset, plan)
             val executor = StbEnhanceExecutor(active, assets) { SetupBus.log(it) }
             val outcome = executor.run(
