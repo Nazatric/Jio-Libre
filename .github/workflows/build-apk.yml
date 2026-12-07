@@ -57,9 +57,6 @@ jobs:
           echo "::notice::Using the Android SDK at $SDK_ROOT"
           ls -1 "$SDK_ROOT" || true
 
-      - name: Set up the Android SDK command line tools
-        uses: android-actions/setup-android@v3
-
       - name: Install SDK packages
         run: |
           set -euo pipefail
@@ -75,6 +72,8 @@ jobs:
           fi
           chmod +x "$SDKMANAGER" || true
           echo "Using $SDKMANAGER"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platform-tools" > /dev/null 2>&1 || true
           # The app compiles against API 37 with the minor revision 1. The exact package name
