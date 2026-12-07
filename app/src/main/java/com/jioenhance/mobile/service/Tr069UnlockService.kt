@@ -41,7 +41,7 @@ class Tr069UnlockService : Service() {
     private val swapDone = AtomicBoolean(false)
 
     private lateinit var model: StbModel
-    private var ports: List<Int> = DEFAULT_PORTS
+    private var ports: List<Int> = DEFAULT_PORTS.toList()
     private var engine: CwmpEngine? = null
     private var server: CwmpTlsServer? = null
     private var wakeLock: PowerManager.WakeLock? = null
