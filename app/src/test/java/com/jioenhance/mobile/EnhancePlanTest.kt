@@ -1,0 +1,100 @@
+package com.jioenhance.mobile
+
+import com.jioenhance.mobile.data.EnhancePlan
+import com.jioenhance.mobile.data.EnhanceTask
+import com.jioenhance.mobile.data.RunPreset
+import com.jioenhance.mobile.data.StbCatalog
+import com.jioenhance.mobile.data.StbPackages
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EnhancePlanTest {
+
+    private fun allCommands(plan: List<com.jioenhance.mobile.data.EnhancePhase>): List<String> =
+        plan.flatMap { phase -> phase.tasks.mapNotNull { (it as? EnhanceTask.Shell)?.command } }
+
+    @Test
+    fun fullPlanHasTenUpstreamPhases() {
+        val plan = EnhancePlan.build(RunPreset.FULL, emptySet())
+        assertEquals(10, plan.size)
+        assertEquals((1..10).toList(), plan.map { it.number })
+        assertTrue(plan.all { it.tasks.isNotEmpty() })
+    }
+
+    @Test
+    fun phaseOneMatchesUpstreamTelemetrySettings() {
+        val commands = allCommands(EnhancePlan.build(RunPreset.FULL, emptySet()))
+        assertTrue(commands.contains("settings put global ota_disable_automatic_update 1"))
+        assertTrue(commands.contains("settings put secure jio_software_update_download 0"))
+        assertTrue(commands.contains("settings put global development_settings_enabled 1"))
+        assertTrue(commands.contains("settings put global adb_allowed_connection_time 0"))
+        StbPackages.telemetry.forEach { pkg ->
+            assertTrue(
+                "Missing telemetry uninstall for $pkg",
+                commands.contains("pm uninstall -k --user 0 $pkg")
+            )
+        }
+    }
+
+    @Test
+    fun debloatOnlyAddsStoreAndHotelLauncher() {
+        val plan = EnhancePlan.build(RunPreset.DEBLOAT_ONLY, emptySet())
+        assertEquals(5, plan.size)
+        val commands = allCommands(plan)
+        assertTrue(commands.any { it.contains("com.jio.store") })
+        assertTrue(commands.any { it.contains("com.jio.stb.hotellauncher") })
+        assertFalse(commands.any { it.contains("com.carriez.flutter_hbb") })
+    }
+
+    @Test
+    fun voiceOnlyPushesInputHelper() {
+        val plan = EnhancePlan.build(RunPreset.VOICE_ONLY, emptySet())
+        assertEquals(4, plan.size)
+        assertTrue(
+            plan.flatMap { it.tasks }.any {
+                it is EnhanceTask.Push && it.fileName == StbCatalog.INPUT_HELPER
+            }
+        )
+        val commands = allCommands(plan)
+        assertTrue(commands.contains("chmod 777 /data/local/tmp/input_helper.dex"))
+    }
+
+    @Test
+    fun optionalAppsFollowTheSelection() {
+        val without = EnhancePlan.build(RunPreset.FULL, emptySet())
+        assertFalse(
+            without.flatMap { it.tasks }.any {
+                it is EnhanceTask.Install && it.apkKey == "hotstar"
+            }
+        )
+
+        val with = EnhancePlan.build(RunPreset.FULL, setOf("hotstar"))
+        assertTrue(
+            with.flatMap { it.tasks }.any {
+                it is EnhanceTask.Install && it.apkKey == "hotstar"
+            }
+        )
+    }
+
+    @Test
+    fun catalogMatchesUpstreamApkDirectory() {
+        assertEquals(16, StbCatalog.apks.size)
+        assertFalse(StbCatalog.apks.any { it.fileName == StbCatalog.GOOGLE_CAST_FILE })
+        assertEquals(6, StbCatalog.requiredKeys.size)
+        assertTrue(StbCatalog.requiredKeys.contains("monet"))
+        assertTrue(StbCatalog.requiredKeys.contains("smartremote"))
+        assertEquals(
+            "https://raw.githubusercontent.com/Adityaraj3136/stb-enhance/main/apks/MonetLauncher.apk",
+            StbCatalog.apkUrl("MonetLauncher.apk")
+        )
+    }
+
+    @Test
+    fun debloatDisableListIncludesUpstreamExtras() {
+        assertTrue(StbPackages.bloatDisableDebloatOnly.contains("com.jio.store"))
+        assertTrue(StbPackages.bloatDisableDebloatOnly.contains("com.jio.stb.hotellauncher"))
+        assertFalse(StbPackages.bloatDisable.contains("com.jio.store"))
+    }
+}
