@@ -354,7 +354,8 @@ class StbAssetRepository(
         val cert = signatures?.firstOrNull() ?: return null
         val digest = MessageDigest.getInstance("SHA-256").digest(cert.toByteArray())
         val fingerprint = digest.joinToString(":") { "%02X".format(it) }
-        val subject = cert.subjectDN?.name ?: "Unknown signer"
+        val subject = runCatching { cert.toCharsString() }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: "Unknown signer"
         return ApkSignerInfo(subject = subject, fingerprint = fingerprint)
     }
 
@@ -468,16 +469,16 @@ class StbAssetRepository(
 /** Tiny helper that keeps only the first N bytes of a stream (used for LFS pointer detection). */
 private class ByteArrayOutputStreamLimited(private val limit: Int) {
     private val buffer = ByteArray(limit)
-    private var size = 0
+    private var written = 0
 
-    val size: Int get() = this.size
+    val size: Int get() = written
 
     fun append(source: ByteArray, count: Int) {
-        val allowed = minOf(limit - size, count)
+        val allowed = minOf(limit - written, count)
         if (allowed <= 0) return
-        System.arraycopy(source, 0, buffer, size, allowed)
-        size += allowed
+        System.arraycopy(source, 0, buffer, written, allowed)
+        written += allowed
     }
 
-    fun toStringUtf8(): String = String(buffer, 0, size, Charsets.ISO_8859_1)
+    fun toStringUtf8(): String = String(buffer, 0, written, Charsets.ISO_8859_1)
 }
