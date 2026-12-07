@@ -31,43 +31,52 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - name: Set up Android SDK
+      - name: Locate the Android SDK
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          if [ ! -d "$SDK_ROOT" ]; then
-            echo "::error::No Android SDK found at '$SDK_ROOT'."
-            ls -d /usr/local/lib/android/sdk 2>/dev/null || true
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            for candidate in /usr/local/lib/android/sdk "$HOME/Android/Sdk" /opt/android-sdk /usr/lib/android-sdk; do
+              if [ -d "$candidate" ]; then
+                SDK_ROOT="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::Android SDK not found. ANDROID_HOME='${ANDROID_HOME:-}' ANDROID_SDK_ROOT='${ANDROID_SDK_ROOT:-}'"
             exit 1
           fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)"
-          fi
-          if [ -z "$SDKMANAGER" ]; then
-            echo "::error::sdkmanager was not found in $SDK_ROOT/cmdline-tools."
-            exit 1
-          fi
-          chmod +x "$SDKMANAGER"
-          echo "Using $SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platform-tools"
-          "$SDKMANAGER" --list_installed
+          echo "::notice::Using the Android SDK at $SDK_ROOT"
+          ls -1 "$SDK_ROOT" || true
+
+      - name: Set up the Android SDK command line tools
+        uses: android-actions/setup-android@v3
 
       - name: Install SDK packages
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found. ANDROID_HOME=$ANDROID_HOME"
+            ls -R "$SDK_ROOT/cmdline-tools" 2>/dev/null | head -20 || true
+            exit 1
+          fi
+          chmod +x "$SDKMANAGER" || true
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" > /dev/null 2>&1 || true
           # The app compiles against API 37 with the minor revision 1. The exact package name
           # differs between SDK repository revisions, so every known alias is attempted.
           installed=""
@@ -80,8 +89,13 @@ jobs:
           done
           if [ -z "$installed" ]; then
             echo "::error::Could not install a compileSdk 37 platform."
-            echo "Available platforms:"
-            "$SDKMANAGER" --list 2>/dev/null | grep -E "platforms;android-" | head -40 || true
+            {
+              echo "### Available SDK platforms"
+              echo ""
+              echo '```'
+              "$SDKMANAGER" --list 2>/dev/null | grep -E "platforms;android-" | head -40 || echo "(none listed)"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           # Build tools: prefer the matching major version, fall back to the newest stable one.
