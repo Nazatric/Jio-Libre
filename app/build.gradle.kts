@@ -107,12 +107,6 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = providers.gradleProperty("testHeap").orElse("1536m").get()
-                // Kadb 2.1.5 ships JVM 25 classfiles on the desktop test classpath.
-                it.javaLauncher.set(
-                    javaToolchains.launcherFor {
-                        languageVersion.set(JavaLanguageVersion.of(25))
-                    }
-                )
             }
         }
     }
@@ -163,6 +157,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.room.testing)

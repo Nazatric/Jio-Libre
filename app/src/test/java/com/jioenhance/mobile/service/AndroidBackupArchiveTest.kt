@@ -48,24 +48,24 @@ class AndroidBackupArchiveTest {
         val header = ByteArray(512)
         val nameBytes = name.toByteArray()
         System.arraycopy(nameBytes, 0, header, 0, nameBytes.size)
-        header[100] = '0'.code
-        header[101] = '0'.code
-        header[102] = '0'.code
-        header[103] = '0'.code
-        header[104] = '0'.code
-        header[105] = '0'.code
-        header[106] = '0'.code
-        header[107] = '0'.code
-        header[108] = '0'.code
-        header[109] = '0'.code
-        header[110] = '0'.code
-        header[111] = '0'.code
+        header[100] = '0'.code.toByte()
+        header[101] = '0'.code.toByte()
+        header[102] = '0'.code.toByte()
+        header[103] = '0'.code.toByte()
+        header[104] = '0'.code.toByte()
+        header[105] = '0'.code.toByte()
+        header[106] = '0'.code.toByte()
+        header[107] = '0'.code.toByte()
+        header[108] = '0'.code.toByte()
+        header[109] = '0'.code.toByte()
+        header[110] = '0'.code.toByte()
+        header[111] = '0'.code.toByte()
         header[116..124].copyOf(8).also { block ->
             val sizeBytes = size.toByteArray()
             System.arraycopy(sizeBytes, 0, block, 0, sizeBytes.size)
             System.arraycopy(block, 0, header, 116, 8)
         }
-        header[156] = type.code
+        header[156] = type.code.toByte()
         // The checksum field is filled with spaces while the checksum is computed.
         for (i in 148 until 156) header[i] = ' '.code.toByte()
         var checksum = 0

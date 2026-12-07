@@ -62,7 +62,16 @@ sealed interface CwmpServerEvent {
     ) : CwmpServerEvent
 
     data class InformResponseSent(val deviceId: String, val cwmpId: String) : CwmpServerEvent
-    data class LabParameterApplied(val deviceId: String, val parameter: String, val value: String) : CwmpServerEvent
+
+    /**
+     * The lab parameter that the server is prepared to propose to an authorised device.
+     *
+     * The server never transmits a `SetParameterValues` request on its own: the request is only
+     * built (see [Tr069CwmpServer.buildLabSetParameterRequest]) so that the operator can review
+     * and send it. The event therefore reports a *prepared* parameter, not an applied one.
+     */
+    data class LabParameterPrepared(val deviceId: String, val parameter: String, val value: String) :
+        CwmpServerEvent
     data class TlsHandshakeFailed(val remote: String, val diagnostic: String) : CwmpServerEvent
     data class UnauthorisedDevice(val deviceId: String, val reason: String) : CwmpServerEvent
     data class Failure(val message: String) : CwmpServerEvent
@@ -362,8 +371,9 @@ class Tr069CwmpServer(
 
         onEvent(CwmpServerEvent.InformResponseSent(deviceId = deviceId, cwmpId = cwmpId))
         if (parameter != null) {
+            // The parameter is only prepared; the server never sends a management request itself.
             onEvent(
-                CwmpServerEvent.LabParameterApplied(
+                CwmpServerEvent.LabParameterPrepared(
                     deviceId = deviceId,
                     parameter = parameter.name,
                     value = parameter.value,

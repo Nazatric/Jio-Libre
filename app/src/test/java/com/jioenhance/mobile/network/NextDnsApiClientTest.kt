@@ -1,9 +1,12 @@
 package com.jioenhance.mobile.network
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -115,21 +118,20 @@ class NextDnsApiClientTest {
 
     @Test
     fun `a rewrite is created and verified`() = runBlocking {
-        // 1. list (no existing rewrite)  2. create  3. verify by listing again
+        // 1. list (no existing rewrite)  2. create
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """{"data":{"id":"newid","name":"acs-lab.home.arpa","content":"192.168.29.180"}}""",
             ),
         )
-        server.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                """{"data":[{"id":"newid","name":"acs-lab.home.arpa","type":"A","content":"192.168.29.180"}]}""",
-            ),
-        )
         val result = client.upsertLabRewrite("ab12cd", "secret-key", "acs-lab.home.arpa", "192.168.29.180")
         assertTrue(result is NextDnsOperationResult.Success)
         assertEquals("newid", (result as NextDnsOperationResult.Success).value.id)
+
+        val list = server.takeRequest()
+        assertEquals("/profiles/ab12cd/rewrites", list.path)
+        assertEquals("GET", list.method)
 
         val create = server.takeRequest()
         assertEquals("/profiles/ab12cd/rewrites", create.path)
@@ -155,6 +157,9 @@ class NextDnsApiClientTest {
         val result = client.upsertLabRewrite("ab12cd", "secret-key", "acs-lab.home.arpa", "192.168.29.180")
         assertTrue(result is NextDnsOperationResult.Success)
         assertEquals("new", (result as NextDnsOperationResult.Success).value.id)
+
+        val list = server.takeRequest()
+        assertEquals("GET", list.method)
 
         val delete = server.takeRequest()
         assertEquals("/profiles/ab12cd/rewrites/old", delete.path)
@@ -185,8 +190,23 @@ class NextDnsApiClientTest {
 
     @Test
     fun `the linked IP refresh reports the server answer`() = runBlocking {
+        val certificates = HandshakeCertificates.Builder()
+            .heldCertificate(
+                HeldCertificate.Builder()
+                    .addSubjectAlternativeName("localhost")
+                    .build(),
+            )
+            .build()
+        server.useHttps(certificates.sslSocketFactory(), false)
         server.enqueue(MockResponse().setResponseCode(200).setBody("OK"))
-        val result = client.refreshLinkedIp(server.url("/link").toString())
+
+        val httpsClient = NextDnsApiClient(
+            baseUrl = server.url("/").toString().trimEnd('/'),
+            httpClient = OkHttpClient.Builder()
+                .sslSocketFactory(certificates.sslSocketFactory(), certificates.trustManager())
+                .build(),
+        )
+        val result = httpsClient.refreshLinkedIp(server.url("/link").toString())
         assertTrue(result is NextDnsOperationResult.Success)
         assertEquals("OK", (result as NextDnsOperationResult.Success).value)
     }

@@ -3,6 +3,7 @@ package com.jioenhance.mobile.service
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import javax.net.ssl.SSLException
@@ -17,18 +18,10 @@ class Tr069CwmpServerTest {
 
     @Test
     fun `the SOAP envelope carries the CWMP identifier`() {
-        val xml = server().let {
-            val method = Tr069CwmpServer::class.java.getDeclaredMethod(
-                "soapEnvelope",
-                String::class.java,
-                String::class.java,
-            )
-            method.isAccessible = true
-            method.invoke(it, "42", "<cwmp:InformResponse><MaxEnvelopes>1</MaxEnvelopes></cwmp:InformResponse>")
-        } as String
-        assertTrue(xml.contains("xmlns:cwmp=\"urn:dslforum-org:cwmp-1-0\""))
-        assertTrue(xml.contains("<cwmp:ID soapenv:mustUnderstand=\"1\">42</cwmp:ID>"))
-        assertTrue(xml.contains("MaxEnvelopes"))
+        val request = server().buildLabSetParameterRequest("42", LabDebugParameter("Device.Lab.Debug", "true"))
+        assertTrue(request.contains("xmlns:cwmp=\"urn:dslforum-org:cwmp-1-0\""))
+        assertTrue(request.contains("<cwmp:ID soapenv:mustUnderstand=\"1\">42</cwmp:ID>"))
+        assertTrue(request.contains("cwmp:SetParameterValues"))
     }
 
     @Test
@@ -66,7 +59,7 @@ class Tr069CwmpServerTest {
     fun `a simple tag is extracted from an Inform`() {
         val xml = "<cwmp:Inform><DeviceId>abc</DeviceId></cwmp:Inform>"
         assertEquals("abc", server().extractTag(xml, "DeviceId"))
-        assertEquals(null, server().extractTag(xml, "Missing"))
+        assertNull(server().extractTag(xml, "Missing"))
     }
 
     @Test
@@ -105,8 +98,9 @@ class Tr069CwmpServerTest {
         val config = CwmpServerConfig(allowedDeviceIds = emptySet(), labDebugParameter = null)
         val instance = Tr069CwmpServer(config) { }
         assertNotNull(instance)
+        assertFalse(instance.isRunning)
         // Without an authorised device list the server is a diagnostic listener only.
         assertTrue(config.allowedDeviceIds.isEmpty())
-        assertEquals(null, config.labDebugParameter)
+        assertNull(config.labDebugParameter)
     }
 }
