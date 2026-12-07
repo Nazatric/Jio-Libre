@@ -64,7 +64,7 @@ def main() -> int:
 
         tail = [line.rstrip("\n") for line in lines[-160:]]
 
-        for raw in lines:
+        for index, raw in enumerate(lines):
             line = raw.rstrip("\n")
             if not line:
                 continue
@@ -86,7 +86,20 @@ def main() -> int:
             match = TEST_FAILURE.match(stripped)
             if match:
                 suite, test = match.groups()
-                annotations.append((f"Test failed: {test.strip()} [{suite.strip()}]", None, None))
+                details = []
+                for follow in lines[index + 1: index + 8]:
+                    follow_text = follow.strip()
+                    if not follow_text:
+                        continue
+                    if TEST_FAILURE.match(follow_text) or follow_text.startswith("> Task"):
+                        break
+                    details.append(follow_text)
+                    if len(details) >= 4:
+                        break
+                message = f"Test failed: {test.strip()} [{suite.strip()}]"
+                if details:
+                    message += " | " + " / ".join(details)
+                annotations.append((message, None, None))
                 continue
 
             match = TASK_FAILED.match(stripped)
