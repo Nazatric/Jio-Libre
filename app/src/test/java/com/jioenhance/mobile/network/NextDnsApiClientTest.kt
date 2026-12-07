@@ -194,11 +194,13 @@ class NextDnsApiClientTest {
             .heldCertificate(
                 HeldCertificate.Builder()
                     .addSubjectAlternativeName("localhost")
+                    .addSubjectAlternativeName("127.0.0.1")
                     .build(),
             )
             .build()
         // The TLS mock server has to be created and configured before it is started.
         val tlsServer = MockWebServer()
+        tlsServer.hostName = "localhost"
         tlsServer.useHttps(certificates.sslSocketFactory(), false)
         tlsServer.start()
         try {
@@ -211,7 +213,7 @@ class NextDnsApiClientTest {
                     .build(),
             )
             val result = httpsClient.refreshLinkedIp(tlsServer.url("/link").toString())
-            assertTrue(result is NextDnsOperationResult.Success)
+            assertTrue("Unexpected result: $result", result is NextDnsOperationResult.Success)
             assertEquals("OK", (result as NextDnsOperationResult.Success).value)
         } finally {
             tlsServer.shutdown()
