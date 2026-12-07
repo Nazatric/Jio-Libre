@@ -15,7 +15,8 @@ NextDNS, BouncyCastle for the upstream TLS chains.
 2. **Full setup** — all ten phases of `1_CLICK_FULL_SETUP.sh` translated into native ADB
    calls: OTA and telemetry removal, carrier bloat, Monet launcher, accessibility, Jio SSO and
    voice, SmartRemoteService with `input_helper.dex`, Google Cast receiver, AdGuard DNS,
-   essential apps and service start.
+   essential apps and service start. A switch keeps `com.jio.tr069client` installed when you
+   want ADB to reopen after a cold boot (recommended on JHS).
 3. **Voice only** — `INSTALL_VOICE_AND_REMOTE_MAPPER.sh` as four phases.
 4. **Debloat only** — `APPLY_DEBLOAT_AND_OPTIMIZATIONS.sh` as five phases, including the
    extra store and hotel-launcher freezes that the full script does not perform.
@@ -57,9 +58,10 @@ likely patches TR-069 (STB-JHSD200-11.4.5, November 2026 or newer).
 `compileSdk 37.1` (`platforms;android-37.1`), `build-tools;37.0.0`, JDK 21, AGP 9.3.2 with
 built-in Kotlin, Gradle 9.7.1.
 
-The release build uses the `JIOENHANCE_KEYSTORE_PATH`, `JIOENHANCE_KEYSTORE_PASSWORD`,
-`JIOENHANCE_KEY_ALIAS` and `JIOENHANCE_KEY_PASSWORD` environment variables when they are set;
-otherwise it is signed with the debug key so that CI artifacts remain installable.
+The release build uses the `JIOENHANCE_KEYSTORE_BASE64` secret (base64 of a JKS or PKCS12
+keystore) together with `JIOENHANCE_KEYSTORE_PASSWORD`, `JIOENHANCE_KEY_ALIAS` and
+`JIOENHANCE_KEY_PASSWORD` when they are set in the repository; otherwise it is signed with the
+debug key so that CI artifacts remain installable.
 
 GitHub Actions runs the unit tests, builds debug and release APKs, uploads them as artifacts,
 and publishes a release for `v*` tags.

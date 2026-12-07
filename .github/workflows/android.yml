@@ -50,6 +50,18 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      - name: Prepare release keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.JIOENHANCE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/jioenhance.jks"
+            echo "path=$RUNNER_TEMP/jioenhance.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Unit tests
         run: |
           chmod +x gradlew
@@ -57,7 +69,7 @@ jobs:
 
       - name: Build debug and release
         env:
-          JIOENHANCE_KEYSTORE_PATH: ${{ secrets.JIOENHANCE_KEYSTORE_PATH }}
+          JIOENHANCE_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           JIOENHANCE_KEYSTORE_PASSWORD: ${{ secrets.JIOENHANCE_KEYSTORE_PASSWORD }}
           JIOENHANCE_KEY_ALIAS: ${{ secrets.JIOENHANCE_KEY_ALIAS }}
           JIOENHANCE_KEY_PASSWORD: ${{ secrets.JIOENHANCE_KEY_PASSWORD }}
