@@ -37,6 +37,7 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
 
       - name: Locate the Android SDK
+        shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
@@ -55,9 +56,9 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "::notice::Using the Android SDK at $SDK_ROOT"
-          ls -1 "$SDK_ROOT" || true
 
       - name: Install SDK packages
+        shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
@@ -118,16 +119,6 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Cache Kotlin build reports
-        uses: actions/cache@v4
-        with:
-          path: |
-            **/build/reports
-            **/build/test-results
-          key: reports-${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            reports-${{ runner.os }}-
-
       - name: Validate upstream asset hashes
         run: python3 scripts/verify_upstream_assets.py
 
@@ -135,36 +126,31 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
+        shell: bash
         run: |
-          set -o pipefail
+          set +e
           ./gradlew --no-daemon --stacktrace testDebugUnitTest 2>&1 | tee gradle-test.log
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: gradle-*.log
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload unit test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest
-          if-no-files-found: ignore
+          status=${PIPESTATUS[0]}
+          python3 scripts/emit_gradle_annotations.py gradle-test.log || true
+          exit $status
 
       - name: Build debug APK
+        shell: bash
         run: |
-          set -o pipefail
+          set +e
           ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee gradle-debug.log
+          status=${PIPESTATUS[0]}
+          python3 scripts/emit_gradle_annotations.py gradle-debug.log || true
+          exit $status
 
       - name: Build release APK
+        shell: bash
         run: |
-          set -o pipefail
+          set +e
           ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee gradle-release.log
+          status=${PIPESTATUS[0]}
+          python3 scripts/emit_gradle_annotations.py gradle-release.log || true
+          exit $status
 
       - name: Determine release signing state
         id: signing
@@ -214,6 +200,14 @@ jobs:
             cp app/build/outputs/apk/release/app-release-unsigned.apk artifacts/JioEnhance-Mobile-release-unsigned.apk
           fi
           ls -la artifacts
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
 
       - name: Upload build log
         if: always()
