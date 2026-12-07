@@ -50,9 +50,10 @@ sealed class NextDnsOperationResult<out T> {
  *
  * Security & authorization rules:
  * - Never logs API keys or Linked IP tokens.
- * - Rejects attempts to rewrite carrier-owned production management domains (such as `acs.oss.jio.com`
- *   or `*.jio.com`); only owner-controlled lab hostnames (e.g. `.home.arpa`, `.lan`, `.local`, `.internal`,
- *   `.test`, or user-owned custom domains) are permitted.
+ * - `acs.oss.jio.com` may be rewritten: that is the provisioning hostname of the Jio set-top
+ *   box, and pointing it at the phone is the whole purpose of the redirect.
+ * - Every other carrier-owned production domain stays blocked, so a rewrite can never be used to
+ *   hijack an unrelated production service.
  * - Uses official NextDNS endpoints (`GET /profiles/{id}`, `GET /profiles/{id}/rewrites`,
  *   `POST /profiles/{id}/rewrites`, `DELETE /profiles/{id}/rewrites/{rewriteId}` — NextDNS has no PATCH on rewrites).
  */
@@ -64,11 +65,23 @@ class NextDnsApiClient(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     companion object {
+        /**
+         * The provisioning hostname of the Jio set-top box. Redirecting it to the phone is the
+         * supported flow: the device then talks to the local CWMP server instead of the carrier
+         * provisioning server.
+         */
+        const val ACS_REDIRECT_HOSTNAME = "acs.oss.jio.com"
+
+        /** Carrier domains that must never be rewritten. */
         private val FORBIDDEN_PRODUCTION_DOMAINS = listOf(
-            "acs.oss.jio.com",
             "jio.com",
             "ril.com",
             "reliancejio.com",
+        )
+
+        /** Carrier domains that this app is explicitly allowed to redirect. */
+        private val ALLOWED_CARRIER_HOSTNAMES = setOf(
+            ACS_REDIRECT_HOSTNAME,
         )
 
         private val PROFILE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{4,24}$")
@@ -92,20 +105,34 @@ class NextDnsApiClient(
             return null
         }
 
+        /**
+         * Validates a rewrite target.
+         *
+         * `acs.oss.jio.com` is accepted on purpose. Every other carrier domain is refused, and
+         * hostnames in a domain the user owns (`.home.arpa`, `.lan`, `.local`, `.internal`,
+         * `.test`, …) are accepted as before.
+         */
         fun validateAuthorizedLabHostname(hostname: String): String? {
             val clean = hostname.trim().lowercase().trimEnd('.')
             if (clean.isEmpty()) return "DNS rewrite hostname cannot be empty."
             if (!HOSTNAME_REGEX.matches(clean)) {
                 return "Hostname '$clean' is not a valid multi-label DNS domain name."
             }
+            if (clean in ALLOWED_CARRIER_HOSTNAMES) return null
             val matchesForbidden = FORBIDDEN_PRODUCTION_DOMAINS.any { forbidden ->
                 clean == forbidden || clean.endsWith(".$forbidden")
             }
             if (matchesForbidden) {
-                return "Refused: '$clean' belongs to production Jio infrastructure. Only configure DNS rewrites for hostnames in an ACS/lab domain you own or are authorized to administer (e.g. acs-lab.home.arpa)."
+                return "Refused: '$clean' belongs to production Jio infrastructure and is not the " +
+                    "set-top box provisioning host. Only '$ACS_REDIRECT_HOSTNAME' and hostnames in " +
+                    "a domain you own may be rewritten."
             }
             return null
         }
+
+        /** `true` when [hostname] is the set-top box provisioning host this app redirects. */
+        fun isAcsRedirectHostname(hostname: String): Boolean =
+            hostname.trim().lowercase().trimEnd('.') == ACS_REDIRECT_HOSTNAME
     }
 
     suspend fun verifyCredentialsAndFetchProfile(
@@ -224,7 +251,7 @@ class NextDnsApiClient(
      * Because NextDNS API does not implement PATCH on `/rewrites/{id}`, existing rewrites matching
      * [hostname] are deleted first before POSTing the updated record, then verified via GET.
      */
-    suspend fun upsertLabRewrite(
+    suspend fun upsertRewrite(
         profileId: String,
         apiKey: String,
         hostname: String,
@@ -321,6 +348,17 @@ class NextDnsApiClient(
             NextDnsOperationResult.Failure(null, "network_io_error", "Network error creating rewrite: ${e.message}")
         }
     }
+
+    /**
+     * Creates or replaces an A-record rewrite. Kept as the historical name of [upsertRewrite].
+     */
+    suspend fun upsertLabRewrite(
+        profileId: String,
+        apiKey: String,
+        hostname: String,
+        targetLanIpv4: String,
+    ): NextDnsOperationResult<NextDnsRewriteEntry> =
+        upsertRewrite(profileId, apiKey, hostname, targetLanIpv4)
 
     suspend fun deleteRewrite(
         profileId: String,

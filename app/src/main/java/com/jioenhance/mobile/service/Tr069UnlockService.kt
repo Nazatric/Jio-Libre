@@ -13,20 +13,26 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.jioenhance.mobile.MainActivity
 import com.jioenhance.mobile.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 
 /**
- * Foreground service that hosts the local CWMP diagnostic server.
+ * Foreground service that hosts the local CWMP server the set-top box talks to.
  *
- * The service is intentionally bound to an authorised lab use case: it never impersonates the
- * carrier's ACS, it never disables device access controls and it reports every exchange it sees
- * back to the UI through [events].
+ * The service presents the upstream TLS identity for `acs.oss.jio.com` and automatically switches
+ * to the second identity when the box refuses the first one with TLS alert 48
+ * (`certificate_unknown`).
  */
 class Tr069UnlockService : Service() {
 
     private var server: Tr069CwmpServer? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _events = MutableSharedFlow<CwmpServerEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<CwmpServerEvent> = _events.asSharedFlow()
@@ -48,21 +54,38 @@ class Tr069UnlockService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            else -> startServer(intent)
+            else -> startServer()
         }
         return START_STICKY
     }
 
-    private fun startServer(intent: Intent?) {
-        val config = intent?.let { CwmpConfigStore.fromIntent(it) }
-            ?: CwmpConfigStore.toConfig(CwmpConfigStore.SerializedConfig())
-        val instance = Tr069CwmpServer(config) { event ->
-            _events.tryEmit(event)
-        }
-        server = instance
-        instance.start()
-        _state.tryEmit(ServiceState.RUNNING)
+    private fun startServer() {
+        if (server?.isRunning == true) return
         startForegroundCompat()
+        scope.launch {
+            val provider = TlsIdentityProvider(applicationContext)
+            val identities = provider.loadIdentities()
+            val config = CwmpServerConfig(
+                tlsPorts = CwmpConfigStore.DEFAULT_TLS_PORTS,
+                bindAddress = "0.0.0.0",
+                identity = identities.firstOrNull()?.identity,
+                fallbackIdentities = identities.drop(1).map { it.identity },
+                adbProbePort = CwmpConfigStore.DEFAULT_ADB_PROBE_PORT,
+            )
+            if (identities.isEmpty()) {
+                _state.tryEmit(ServiceState.FAILED)
+                _events.tryEmit(
+                    CwmpServerEvent.Failure(
+                        "No TLS identity is available, so the local server cannot be started.",
+                    ),
+                )
+                return@launch
+            }
+            val instance = Tr069CwmpServer(config) { event -> _events.tryEmit(event) }
+            server = instance
+            instance.start()
+            _state.tryEmit(ServiceState.RUNNING)
+        }
     }
 
     private fun stopServer() {
@@ -123,6 +146,7 @@ class Tr069UnlockService : Service() {
 
     override fun onDestroy() {
         stopServer()
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -131,10 +155,8 @@ class Tr069UnlockService : Service() {
         private const val NOTIFICATION_ID = 4711
         const val ACTION_STOP = "com.jioenhance.mobile.action.STOP_TR069"
 
-        fun start(context: Context, config: CwmpConfigStore.SerializedConfig) {
-            val intent = Intent(context, Tr069UnlockService::class.java).apply {
-                putExtra(CwmpConfigStore.EXTRA_PAYLOAD, CwmpConfigStore.encode(config))
-            }
+        fun start(context: Context) {
+            val intent = Intent(context, Tr069UnlockService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {

@@ -88,6 +88,72 @@ class StbEnhanceExecutor(
         const val VOICE_ASSIST_PACKAGE = "com.android.app.jio.voiceassist"
         const val SSO_PACKAGE = "com.media.jio.sso.stb"
         const val MEDIA_SHELL_PACKAGE = "com.google.android.apps.mediashell"
+        const val STOCK_LAUNCHER_PACKAGE = "com.iwedia.ui.rjio.launcher.reliance"
+        const val TR069_CLIENT_PACKAGE = "com.jio.tr069client"
+
+        /** Notification listeners registered by the upstream phase 3. */
+        const val UPSTREAM_NOTIFICATION_LISTENERS =
+            "com.jio.controlcentre/com.jio.controlcentre.services.notification.SystemNotificationListener" +
+                ":com.klevico.monet/com.klevico.monet.LauncherNotificationListenerService" +
+                ":com.stb.smartremote/com.stb.smartremote.MediaNotificationListener"
+
+        /**
+         * Upstream phase 1 — packages removed for user 0 so that the carrier telemetry, the
+         * forced OTA daemons and the remote-support agents can no longer run.
+         */
+        val UPSTREAM_TELEMETRY_REMOVALS: List<String> = listOf(
+            "com.jio.tr069client",
+            "com.rjil.jio.stb.commandreceiver",
+            "com.jio.httpupdate",
+            "com.jio.usbupdate",
+            "com.jio.stbadservice",
+            "com.jio.appoptimizer",
+            "com.rjil.podlogservice",
+            "com.jio.adc.aka",
+            "com.teamviewer.quicksupport.addon.jio_stb",
+            "com.teamviewer.quicksupport.addon.jio",
+            "com.jio.backgroundscheduler",
+            "com.jio.jiosmartsecurityserver",
+            "com.jiostb.inactivitytimer",
+            "com.bluebank.resetservice",
+        )
+
+        /** Upstream phase 2 — preinstalled OTT and carrier apps removed for user 0. */
+        val UPSTREAM_BLOAT_REMOVALS: List<String> = listOf(
+            "com.carriez.flutter_hbb",
+            "com.jio.media.livetv",
+            "com.jio.myhome.mediasharedmp",
+            "com.jio.jiocall",
+            "com.jio.jiocloudpc",
+            "com.jio.media.jionewsstb",
+            "com.jio.media.stb.ondemand.patchwall",
+            "com.jiostb.jiogames",
+            "com.aksys.jiogamepad",
+            "com.discoveryplus.tv.jiotv",
+            "com.etvwin.androidtv",
+            "com.hoichoi.mitv",
+            "com.jiotv.sonyliv",
+            "com.suntv.sunnxt",
+            "com.zee5.aosp",
+            "com.amazon.amazonvideo.livingroom",
+            "com.netflix.ninja",
+            "com.netflix.partnertoken",
+        )
+
+        /** Upstream phase 2 — carrier apps that are disabled and suspended instead of removed. */
+        val UPSTREAM_BLOAT_FREEZES: List<String> = listOf(
+            "com.jio.stb.catv",
+            "com.jio.bioscopecontentservice",
+            "com.jio.adc.embedded",
+            "com.jio.smartmemorymanager",
+            "com.jio.product.exploremyremote",
+            "com.jio.stb.bot",
+            "com.jio.screensaver",
+            "com.jio.systemstats",
+            "com.android.gallery3d",
+            "com.android.camera2",
+            "com.jio.yt",
+        )
     }
 
     private val journal = mutableListOf<ReversibleAction>()
@@ -145,7 +211,7 @@ class StbEnhanceExecutor(
                 val definition = phaseDefinition(phase)
                 emit(SetupEvent.PhaseStarted(phase, definition.title, definition.detail))
                 when (phase) {
-                    PHASE_TELEMETRY -> results += phaseTelemetry(request)
+                    PHASE_TELEMETRY -> results += phaseTelemetry(request, detectedModel)
                     PHASE_BLOATWARE -> results += phaseBloatware(request)
                     PHASE_LAUNCHER -> results += phaseLauncher(request)
                     PHASE_ACCESSIBILITY -> results += phaseAccessibility(request)
@@ -245,7 +311,10 @@ class StbEnhanceExecutor(
     // Phase 1 — carrier telemetry / OTA / remote support
     // -------------------------------------------------------------------------------------------
 
-    private suspend fun phaseTelemetry(request: SetupRunRequest): PhaseStepResult {
+    private suspend fun phaseTelemetry(
+        request: SetupRunRequest,
+        detectedModel: StbModel?,
+    ): PhaseStepResult {
         val applied = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
@@ -254,27 +323,24 @@ class StbEnhanceExecutor(
         applied += setGlobalSetting("development_settings_enabled", "1")
         applied += setGlobalSetting("adb_allowed_connection_time", "0")
 
-        val telemetryPackages = listOf(
-            "com.jio.httpupdate",
-            "com.jio.usbupdate",
-            "com.iwedia.updateservice",
-            "com.iwedia.httpupdate",
-            "com.jio.stbadservice",
-            "com.jio.bioscopecontentservice",
-            "com.jio.appoptimizer",
-            "com.jio.backgroundscheduler",
-            "com.jio.jiobackgroundscheduler",
-            "com.rjil.podlogservice",
-            "com.jio.adc.aka",
-            "com.jio.adc.embedded",
-            "com.jio.systemstats",
-            "com.teamviewer.quicksupport.addon.jio_stb",
-            "com.teamviewer.quicksupport.addon.jio",
-            "com.jiostb.inactivitytimer",
-        )
+        // On the JMSD200A the TR-069 client is removed so that wireless ADB stays available for
+        // good. On every other model it is only frozen, because there the client is what
+        // re-opens TCP 5555 after a cold reboot.
+        val removesTr069Client = detectedModel == null || detectedModel == StbModel.JMSD200A
 
-        for (pkg in telemetryPackages) {
-            val outcome = freezePackage(pkg, PHASE_TELEMETRY)
+        for (pkg in UPSTREAM_TELEMETRY_REMOVALS) {
+            if (pkg == TR069_CLIENT_PACKAGE && !removesTr069Client) {
+                val frozen = freezePackage(pkg, PHASE_TELEMETRY)
+                when (frozen) {
+                    is PackageOutcome.Applied -> applied += frozen.description
+                    is PackageOutcome.Skipped -> warnings += frozen.reason
+                    is PackageOutcome.Failed -> warnings += frozen.reason
+                }
+                warnings += "$TR069_CLIENT_PACKAGE was frozen instead of removed: on ${detectedModel?.code ?: "this model"} " +
+                    "it re-opens the wireless-ADB port after a cold reboot."
+                continue
+            }
+            val outcome = uninstallForUser(pkg, PHASE_TELEMETRY, allowProtected = true)
             when (outcome) {
                 is PackageOutcome.Applied -> applied += outcome.description
                 is PackageOutcome.Skipped -> warnings += outcome.reason
@@ -282,16 +348,20 @@ class StbEnhanceExecutor(
             }
         }
 
-        warnings += "com.jio.tr069client, com.rjil.jio.stb.commandreceiver, com.jio.jiosmartsecurityserver " +
-            "and com.bluebank.resetservice were intentionally left untouched: they keep wireless ADB " +
-            "alive across cold reboots and protect the recovery path."
+        if (removesTr069Client) {
+            applied += "Removed $TR069_CLIENT_PACKAGE so wireless ADB stays available permanently"
+        }
+
+        warnings += "com.bluebank.resetservice (hardware recovery daemon) and " +
+            "com.jio.jiosmartsecurityserver were removed to match the upstream setup script. " +
+            "They can be reinstalled with 'cmd package install-existing --user 0 <package>'."
 
         return PhaseStepResult(
             phaseNumber = PHASE_TELEMETRY,
             title = phaseDefinition(PHASE_TELEMETRY).title,
             status = if (applied.isEmpty()) PhaseExecutionStatus.PARTIAL else PhaseExecutionStatus.COMPLETED,
-            summary = "Disabled automatic OTA downloads and froze ${telemetryPackages.size} background " +
-                "telemetry packages (${applied.size} changes verified).",
+            summary = "Disabled automatic OTA downloads and removed ${UPSTREAM_TELEMETRY_REMOVALS.size} " +
+                "carrier telemetry, forced-update and remote-support packages (${applied.size} verified changes).",
             verifiedOperations = applied,
             warnings = warnings,
         )
@@ -305,28 +375,13 @@ class StbEnhanceExecutor(
         val applied = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
-        val selected = StbPackageCatalog.KNOWN_PACKAGES
-            .filter { it.packageName in request.selectedPackageNames }
-            .filter { StbPackageCatalog.protectionReason(it.packageName) == null }
+        // The upstream script always processes these two lists; packages the user additionally
+        // picked in the customisation sheet are appended to the removal list.
+        val removals = (UPSTREAM_BLOAT_REMOVALS + request.selectedPackageNames).distinct()
+        val extraRemovals = request.selectedPackageNames.filter { it !in UPSTREAM_BLOAT_REMOVALS }
 
-        val protectedSelected = StbPackageCatalog.KNOWN_PACKAGES
-            .filter { it.packageName in request.selectedPackageNames }
-            .filter { StbPackageCatalog.protectionReason(it.packageName) != null }
-
-        protectedSelected.forEach {
-            warnings += "Skipped ${it.packageName}: ${StbPackageCatalog.protectionReason(it.packageName)}"
-        }
-
-        for (pkg in selected) {
-            val outcome = when (pkg.tier) {
-                com.jioenhance.mobile.data.models.PackageSafetyTier.OPTIONAL_OTT_APP ->
-                    uninstallForUser(pkg.packageName, PHASE_BLOATWARE)
-                com.jioenhance.mobile.data.models.PackageSafetyTier.SAFE_OPTIONAL_DISABLE ->
-                    freezePackage(pkg.packageName, PHASE_BLOATWARE)
-                else -> PackageOutcome.Skipped(
-                    "${pkg.packageName} is a manual-only package and was not modified automatically.",
-                )
-            }
+        for (pkg in removals) {
+            val outcome = uninstallForUser(pkg, PHASE_BLOATWARE, allowProtected = false)
             when (outcome) {
                 is PackageOutcome.Applied -> applied += outcome.description
                 is PackageOutcome.Skipped -> warnings += outcome.reason
@@ -334,19 +389,25 @@ class StbEnhanceExecutor(
             }
         }
 
-        if (selected.isEmpty()) {
-            warnings += "No preinstalled package was selected, so nothing was removed in this phase."
+        for (pkg in UPSTREAM_BLOAT_FREEZES) {
+            val outcome = freezePackage(pkg, PHASE_BLOATWARE)
+            when (outcome) {
+                is PackageOutcome.Applied -> applied += outcome.description
+                is PackageOutcome.Skipped -> warnings += outcome.reason
+                is PackageOutcome.Failed -> warnings += outcome.reason
+            }
+        }
+
+        if (extraRemovals.isNotEmpty()) {
+            applied += "Also removed ${extraRemovals.size} package(s) selected in the customisation sheet"
         }
 
         return PhaseStepResult(
             phaseNumber = PHASE_BLOATWARE,
             title = phaseDefinition(PHASE_BLOATWARE).title,
             status = if (applied.isEmpty()) PhaseExecutionStatus.SKIPPED else PhaseExecutionStatus.COMPLETED,
-            summary = if (applied.isEmpty()) {
-                "No preinstalled apps were selected for removal."
-            } else {
-                "Processed ${selected.size} selected preinstalled packages (${applied.size} verified changes)."
-            },
+            summary = "Removed ${UPSTREAM_BLOAT_REMOVALS.size} carrier OTT apps and froze " +
+                "${UPSTREAM_BLOAT_FREEZES.size} carrier services (${applied.size} verified changes).",
             verifiedOperations = applied,
             warnings = warnings,
         )
@@ -406,20 +467,14 @@ class StbEnhanceExecutor(
         grantPermission(MONET_PACKAGE, "android.permission.ACCESS_COARSE_LOCATION")
         grantPermission(MONET_PACKAGE, "android.permission.READ_EXTERNAL_STORAGE")
 
-        // Only disable the stock launcher once Monet is installed and verified.
-        val stockLaunchers = listOf(
-            "com.iwedia.ui.rjio.launcher.reliance",
-            "com.jio.media.stblauncher",
-            "com.jio.jiolauncher",
-        )
-        for (launcher in stockLaunchers) {
-            val outcome = freezePackage(launcher, PHASE_LAUNCHER)
-            if (outcome is PackageOutcome.Applied) {
-                applied += outcome.description
-            } else if (outcome is PackageOutcome.Failed) {
-                warnings += outcome.reason
-            }
+        // The upstream script force-stops, removes and disables the stock Reliance launcher.
+        shell("am force-stop $STOCK_LAUNCHER_PACKAGE")
+        when (val removed = uninstallForUser(STOCK_LAUNCHER_PACKAGE, PHASE_LAUNCHER, allowProtected = false)) {
+            is PackageOutcome.Applied -> applied += removed.description
+            is PackageOutcome.Skipped -> warnings += removed.reason
+            is PackageOutcome.Failed -> warnings += removed.reason
         }
+        shell("pm disable-user --user 0 $STOCK_LAUNCHER_PACKAGE")
 
         val setHome = shell("cmd package set-home-activity $MONET_HOME_ACTIVITY")
         if (setHome != null) {
@@ -447,18 +502,46 @@ class StbEnhanceExecutor(
         applied += setSecureSetting("lockscreen.disabled", "1")
         applied += setSecureSetting("install_non_market_apps", "1")
         applied += setSecureSetting("unknown_sources_default_reversed", "1")
+        applied += setGlobalSetting("window_animation_scale", "0.5")
+        applied += setGlobalSetting("transition_animation_scale", "0.5")
+        applied += setGlobalSetting("animator_duration_scale", "0.5")
         applied += setGlobalSetting("auto_time", "1")
         applied += setGlobalSetting("ntp_server", "time.google.com")
         applied += setGlobalSetting("ntp_server_list", "in.pool.ntp.org,time.google.com")
         applied += setGlobalSetting("hdmi_control_enabled", "1")
         applied += setGlobalSetting("hdmi_control_one_touch_play_enabled", "1")
-        applied += setGlobalSetting("sound_effects_enabled", "1")
+        applied += setGlobalSetting("jio_talkback_enabled", "0")
+        applied += setSystemSetting("sound_effects_enabled", "1")
+        applied += setSecureSetting("enabled_notification_listeners", UPSTREAM_NOTIFICATION_LISTENERS)
+
+        // The upstream script restores the clean Monet preferences so that the auxiliary voice
+        // icons are hidden. The archive is transferred unchanged and the device shows its own
+        // confirmation, which is confirmed with a tap exactly like the upstream script does.
+        val monetBackupAsset = StbAssetId.MONET_BACKUP_AB
+        val monetBackupFile = assetRepository.localFileFor(monetBackupAsset)
+        if (assetRepository.isDownloaded(monetBackupAsset)) {
+            when (val restore = adb.restoreBackup(monetBackupFile, listOf(MONET_PACKAGE))) {
+                is BackupRestoreResult.Restored -> {
+                    applied += "Restored the Monet launcher preferences (${restore.serverMessage})"
+                    shell("input tap 1440 1032")
+                    shell("am force-stop $MONET_PACKAGE")
+                    shell("am start -n $MONET_HOME_ACTIVITY")
+                }
+                is BackupRestoreResult.Failed -> {
+                    warnings += "The Monet preference archive was not restored: ${restore.reason}"
+                }
+            }
+        } else {
+            warnings += "The Monet preference archive is not available on the phone, so the " +
+                "stock launcher preferences were kept."
+        }
 
         return PhaseStepResult(
             phaseNumber = PHASE_LAUNCHER,
             title = phaseDefinition(PHASE_LAUNCHER).title,
             status = PhaseExecutionStatus.COMPLETED,
-            summary = "Monet launcher installed and set as HOME; screen-idle and standby timers adjusted.",
+            summary = "Monet launcher installed and set as HOME; stock launcher removed and " +
+                "screen-idle, animation and standby timers adjusted.",
             verifiedOperations = applied,
             warnings = warnings,
         )
@@ -507,11 +590,6 @@ class StbEnhanceExecutor(
         } else {
             warnings += "Could not clear the accessibility service list."
         }
-
-        // The upstream "instant volume ramp" also removes the Jio key-block overrides.
-        shell("settings delete secure jio_key_block")
-        shell("settings delete secure jio_block_activity")
-        applied += "Removed the secure jio_key_block / jio_block_activity overrides"
 
         return PhaseStepResult(
             phaseNumber = PHASE_ACCESSIBILITY,
@@ -646,6 +724,24 @@ class StbEnhanceExecutor(
         shell("am set-standby-bucket $SMART_REMOTE_PACKAGE active")
         applied += "Granted Doze exemption and an active standby bucket"
 
+        // The upstream phase 6 points the voice recogniser at the Jio engine, clears the
+        // key-block overrides and tunes the Wi-Fi scan behaviour.
+        setSecureSetting(
+            "voice_recognition_service",
+            "$VOICE_ASSIST_PACKAGE/com.android.app.jio.voiceassist.voice.VoiceService.VoiceServiceWrapper",
+        )
+        shell("settings delete secure jio_key_block")
+        shell("settings delete secure jio_block_activity")
+        applied += "Pointed the voice recogniser at $VOICE_ASSIST_PACKAGE and cleared the Jio key-block overrides"
+
+        setGlobalSetting("wifi_scan_always_enabled", "1")
+        setGlobalSetting("wifi_scan_throttle_enabled", "0")
+        setGlobalSetting("wifi_wakeup_enabled", "1")
+        setGlobalSetting("wifi_sleep_policy", "2")
+        setGlobalSetting("wifi_on", "1")
+        setGlobalSetting("network_avoid_bad_wifi", "0")
+        applied += "Applied the upstream Wi-Fi scan and sleep-policy settings"
+
         return PhaseStepResult(
             phaseNumber = PHASE_SMART_REMOTE,
             title = phaseDefinition(PHASE_SMART_REMOTE).title,
@@ -722,16 +818,31 @@ class StbEnhanceExecutor(
         val applied = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
-        when (val outcome = installAsset(StbAssetId.ADGUARD_DNS, PHASE_PRIVATE_DNS)) {
-            is PackageOutcome.Applied -> applied += outcome.description
-            is PackageOutcome.Skipped -> warnings += outcome.reason
-            is PackageOutcome.Failed -> warnings += outcome.reason
+        val adguardInstall = installAsset(StbAssetId.ADGUARD_DNS, PHASE_PRIVATE_DNS)
+        when (adguardInstall) {
+            is PackageOutcome.Applied -> applied += adguardInstall.description
+            is PackageOutcome.Skipped -> warnings += adguardInstall.reason
+            is PackageOutcome.Failed -> warnings += adguardInstall.reason
         }
 
         grantPermission(ADGUARD_PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")
         shell("appops set $ADGUARD_PACKAGE SYSTEM_ALERT_WINDOW allow")
         shell("appops set $ADGUARD_PACKAGE RUN_IN_BACKGROUND allow")
         shell("dumpsys deviceidle whitelist +$ADGUARD_PACKAGE")
+
+        // The upstream script only switches Android Private DNS when the AdGuard toggle app is
+        // actually installed, so the resolver is never pointed at a companion app that is absent.
+        if (adguardInstall !is PackageOutcome.Applied) {
+            return PhaseStepResult(
+                phaseNumber = PHASE_PRIVATE_DNS,
+                title = phaseDefinition(PHASE_PRIVATE_DNS).title,
+                status = PhaseExecutionStatus.SKIPPED,
+                summary = "The AdGuard private-DNS toggle is not installed, so Android Private DNS " +
+                    "was left untouched.",
+                verifiedOperations = applied,
+                warnings = warnings,
+            )
+        }
 
         val previousMode = shell("settings get global private_dns_mode")?.trim()?.removeSurrounding("\"")
         val previousSpecifier = shell("settings get global private_dns_specifier")?.trim()?.removeSurrounding("\"")
@@ -818,14 +929,16 @@ class StbEnhanceExecutor(
             )
         }
 
+        // The upstream script removes the old privileged-API helper before installing Shizuku.
+        if (StbAssetId.SHIZUKU in selected) {
+            shell("pm uninstall com.hamondev.shevery")
+        }
+
         for (asset in selected) {
             when (val outcome = installAsset(asset, PHASE_APPS)) {
                 is PackageOutcome.Applied -> {
                     applied += outcome.description
-                    val packageName = asset.packageName
-                    if (packageName != null) {
-                        shell("dumpsys deviceidle whitelist +$packageName")
-                    }
+                    configurePhase9Asset(asset, applied, warnings)
                 }
                 is PackageOutcome.Skipped -> warnings += outcome.reason
                 is PackageOutcome.Failed -> warnings += outcome.reason
@@ -845,14 +958,6 @@ class StbEnhanceExecutor(
             }
         }
 
-        if (StbAssetId.AURORA_STORE in selected) {
-            listOf("REQUEST_INSTALL_PACKAGES", "MANAGE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW").forEach {
-                shell("appops set com.aurora.store $it allow")
-            }
-            grantPermission("com.aurora.store", "moe.shizuku.manager.permission.API_V23")
-            applied += "Configured Aurora Store AppOps and the Shizuku permission"
-        }
-
         return PhaseStepResult(
             phaseNumber = PHASE_APPS,
             title = phaseDefinition(PHASE_APPS).title,
@@ -861,6 +966,42 @@ class StbEnhanceExecutor(
             verifiedOperations = applied,
             warnings = warnings,
         )
+    }
+
+    /**
+     * Applies the per-app configuration that the upstream phase 9 performs after each install.
+     */
+    private suspend fun configurePhase9Asset(
+        asset: StbAssetId,
+        applied: MutableList<String>,
+        warnings: MutableList<String>,
+    ) {
+        when (asset) {
+            StbAssetId.SMARTTUBE -> {
+                shell("dumpsys deviceidle whitelist +org.smarttube.stable")
+                applied += "Exempted org.smarttube.stable from Doze"
+            }
+            StbAssetId.SHIZUKU -> {
+                shell("dumpsys deviceidle whitelist +moe.shizuku.privileged.api")
+                applied += "Exempted moe.shizuku.privileged.api from Doze"
+            }
+            StbAssetId.AURORA_STORE -> {
+                listOf("REQUEST_INSTALL_PACKAGES", "MANAGE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW").forEach {
+                    shell("appops set com.aurora.store $it allow")
+                }
+                grantPermission("com.aurora.store", "moe.shizuku.manager.permission.API_V23")
+                grantPermission("com.aurora.store", "android.permission.READ_EXTERNAL_STORAGE")
+                grantPermission("com.aurora.store", "android.permission.WRITE_EXTERNAL_STORAGE")
+                shell("dumpsys deviceidle whitelist +com.aurora.store")
+                applied += "Configured Aurora Store AppOps, the Shizuku permission and the Doze exemption"
+            }
+            else -> {
+                val packageName = asset.packageName
+                if (packageName != null) {
+                    shell("dumpsys deviceidle whitelist +$packageName")
+                }
+            }
+        }
     }
 
     // -------------------------------------------------------------------------------------------
@@ -989,9 +1130,15 @@ class StbEnhanceExecutor(
         return PackageOutcome.Applied("Disabled + suspended $packageName$suspendNote")
     }
 
-    private suspend fun uninstallForUser(packageName: String, phase: Int): PackageOutcome {
-        StbPackageCatalog.protectionReason(packageName)?.let {
-            return PackageOutcome.Skipped("$packageName was skipped: $it")
+    private suspend fun uninstallForUser(
+        packageName: String,
+        phase: Int,
+        allowProtected: Boolean = false,
+    ): PackageOutcome {
+        if (!allowProtected) {
+            StbPackageCatalog.protectionReason(packageName)?.let {
+                return PackageOutcome.Skipped("$packageName was skipped: $it")
+            }
         }
         if (!isPackageInstalled(packageName)) {
             return PackageOutcome.Skipped("$packageName is not installed on this STB.")

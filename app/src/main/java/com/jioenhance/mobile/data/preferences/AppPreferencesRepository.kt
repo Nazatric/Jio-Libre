@@ -27,6 +27,8 @@ data class UserPreferencesSnapshot(
     val upstreamAssetBaseUrl: String = "https://raw.githubusercontent.com/Adityaraj3136/stb-enhance/main",
     val optInDisableAccessibilityLag: Boolean = true,
     val autoReconnectAdb: Boolean = true,
+    /** `true` once the upgrade has been run at least once on this phone. */
+    val setupCompleted: Boolean = false,
 )
 
 /**
@@ -45,6 +47,7 @@ class AppPreferencesRepository(private val context: Context) {
         val UPSTREAM_ASSET_BASE_URL = stringPreferencesKey("upstream_asset_base_url")
         val OPT_IN_DISABLE_ACCESSIBILITY = booleanPreferencesKey("opt_in_disable_accessibility")
         val AUTO_RECONNECT_ADB = booleanPreferencesKey("auto_reconnect_adb")
+        val SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
     }
 
     private val encryptedPrefs: SharedPreferences? by lazy {
@@ -76,6 +79,7 @@ class AppPreferencesRepository(private val context: Context) {
                 ?: "https://raw.githubusercontent.com/Adityaraj3136/stb-enhance/main",
             optInDisableAccessibilityLag = prefs[Keys.OPT_IN_DISABLE_ACCESSIBILITY] ?: true,
             autoReconnectAdb = prefs[Keys.AUTO_RECONNECT_ADB] ?: true,
+            setupCompleted = prefs[Keys.SETUP_COMPLETED] ?: false,
         )
     }
 
@@ -105,6 +109,11 @@ class AppPreferencesRepository(private val context: Context) {
         if (cleaned.startsWith("https://")) {
             context.dataStore.edit { it[Keys.UPSTREAM_ASSET_BASE_URL] = cleaned }
         }
+    }
+
+    /** Records that the guided upgrade finished, so the home screen can greet returning users. */
+    suspend fun setSetupCompleted(completed: Boolean) {
+        context.dataStore.edit { it[Keys.SETUP_COMPLETED] = completed }
     }
 
     suspend fun setOptInDisableAccessibility(enabled: Boolean) {

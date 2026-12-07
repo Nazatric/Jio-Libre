@@ -46,10 +46,19 @@ class NextDnsApiClientTest {
     }
 
     @Test
-    fun `carrier production domains are refused`() {
-        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("acs.oss.jio.com"))
-        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("acs.oss.jio.com."))
+    fun `the provisioning host is the only carrier domain that may be rewritten`() {
+        // The set-top box provisioning host is the one carrier name this app redirects.
+        assertNull(NextDnsApiClient.validateAuthorizedLabHostname("acs.oss.jio.com"))
+        assertNull(NextDnsApiClient.validateAuthorizedLabHostname("acs.oss.jio.com."))
+        assertTrue(NextDnsApiClient.isAcsRedirectHostname("ACS.OSS.JIO.COM"))
+    }
+
+    @Test
+    fun `every other carrier production domain is refused`() {
         assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("something.jio.com"))
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("www.jio.com"))
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("acs.ril.com"))
+        assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("reliancejio.com"))
         assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname(""))
         assertNotNull(NextDnsApiClient.validateAuthorizedLabHostname("not a hostname"))
         assertNull(NextDnsApiClient.validateAuthorizedLabHostname("acs-lab.home.arpa"))
@@ -167,11 +176,29 @@ class NextDnsApiClientTest {
     }
 
     @Test
-    fun `a carrier hostname is refused before any request is made`() = runBlocking {
-        val result = client.upsertLabRewrite("ab12cd", "secret-key", "acs.oss.jio.com", "192.168.29.180")
+    fun `another carrier hostname is refused before any request is made`() = runBlocking {
+        val result = client.upsertLabRewrite("ab12cd", "secret-key", "something.jio.com", "192.168.29.180")
         assertTrue(result is NextDnsOperationResult.Failure)
         assertEquals("unauthorized_hostname", (result as NextDnsOperationResult.Failure).errorCode)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `the provisioning host is rewritten for the phone address`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":[]}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"id":"acsid","name":"acs.oss.jio.com","content":"192.168.29.180"}}""",
+            ),
+        )
+        val result = client.upsertRewrite(
+            profileId = "ab12cd",
+            apiKey = "secret-key",
+            hostname = "acs.oss.jio.com",
+            targetLanIpv4 = "192.168.29.180",
+        )
+        assertTrue("Unexpected result: $result", result is NextDnsOperationResult.Success)
+        assertEquals("acsid", (result as NextDnsOperationResult.Success).value.id)
     }
 
     @Test

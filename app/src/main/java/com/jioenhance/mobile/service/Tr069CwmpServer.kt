@@ -15,31 +15,52 @@ import java.net.Socket
 import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLServerSocketFactory
 
 /**
- * Configuration for the local CWMP (TR-069) diagnostic server.
+ * Configuration for the local CWMP (TR-069) server.
  *
- * Authorization model: this server only ever answers a device whose identifier the user has
- * explicitly listed in [allowedDeviceIds]. Without a match the server behaves as a pure
- * diagnostic listener: it replies to `Inform` with an `InformResponse` and never sends a
- * `SetParameterValues` request. The server never impersonates a carrier ACS and never uses
- * carrier credentials.
+ * The server speaks the real TR-069 exchange that the Jio set-top box performs against its
+ * provisioning server: `Inform` -> `InformResponse`, then the server drives
+ * `GetParameterValues(Device.JioSTB.)`, `SetParameterValues(Device.JioSTB.USB.USBDebugging)`
+ * and `SetParameterValues(Device.JioSTB.FOTA.Disable)`.
+ *
+ * `DebugValidityDate` is deliberately **not** requested: the upstream project hit a `9007` fault
+ * on that parameter, and skipping it keeps the USB-debugging and FOTA changes independent.
  */
 data class CwmpServerConfig(
     val tlsPorts: List<Int> = listOf(8443, 9443),
     val bindAddress: String = "0.0.0.0",
     val labHostname: String = "acs-lab.home.arpa",
+    /** The primary identity presented to the device. */
     val identity: PemKeyStoreLoader.LoadedIdentity? = null,
+    /** Identities tried after the primary one is rejected with TLS alert 48. */
+    val fallbackIdentities: List<PemKeyStoreLoader.LoadedIdentity> = emptyList(),
     val allowedDeviceIds: Set<String> = emptySet(),
     val labDebugParameter: LabDebugParameter? = null,
     val plainHttpPort: Int? = null,
-)
+    /** TCP port probed on the device once the provisioning sequence has finished. */
+    val adbProbePort: Int = 5555,
+    /** Whether `Device.JioSTB.USB.USBDebugging` is switched on. */
+    val enableUsbDebugging: Boolean = true,
+    /** Whether `Device.JioSTB.FOTA.Disable` is switched on. */
+    val disableFota: Boolean = true,
+    /** Overrides the TCP probe; used by the unit tests. */
+    val adbPortProbe: ((String, Int) -> Boolean)? = null,
+) {
+    /** Every identity the server may present, in the order they should be tried. */
+    val identities: List<PemKeyStoreLoader.LoadedIdentity>
+        get() = listOfNotNull(identity) + fallbackIdentities
+}
 
 /**
  * A lab-only CWMP parameter that the server may propose to an explicitly authorised lab device.
@@ -63,12 +84,33 @@ sealed interface CwmpServerEvent {
 
     data class InformResponseSent(val deviceId: String, val cwmpId: String) : CwmpServerEvent
 
+    /** A server-initiated CWMP request was sent to the device. */
+    data class RpcSent(val deviceId: String, val rpc: String, val detail: String) : CwmpServerEvent
+
+    /** The device confirmed a parameter change. */
+    data class ParameterApplied(val deviceId: String, val name: String, val value: String) :
+        CwmpServerEvent
+
+    /** The device rejected a request; the fault code is reported verbatim. */
+    data class DeviceFault(val deviceId: String, val rpc: String, val fault: String) : CwmpServerEvent
+
+    /** The TCP probe of the wireless-ADB port on the device finished. */
+    data class AdbPortProbe(val host: String, val port: Int, val open: Boolean) : CwmpServerEvent
+
+    /** The provisioning sequence ran to completion. */
+    data class SequenceCompleted(
+        val deviceId: String,
+        val usbDebuggingApplied: Boolean,
+        val fotaDisableApplied: Boolean,
+        val adbPortOpen: Boolean,
+    ) : CwmpServerEvent
+
+    /** The server swapped to another TLS identity after the device refused the previous one. */
+    data class TlsIdentitySwitched(val from: String, val to: String, val reason: String) :
+        CwmpServerEvent
+
     /**
      * The lab parameter that the server is prepared to propose to an authorised device.
-     *
-     * The server never transmits a `SetParameterValues` request on its own: the request is only
-     * built (see [Tr069CwmpServer.buildLabSetParameterRequest]) so that the operator can review
-     * and send it. The event therefore reports a *prepared* parameter, not an applied one.
      */
     data class LabParameterPrepared(val deviceId: String, val parameter: String, val value: String) :
         CwmpServerEvent
@@ -78,15 +120,20 @@ sealed interface CwmpServerEvent {
 }
 
 /**
- * A native Kotlin CWMP/ACS diagnostic server.
+ * A native Kotlin CWMP/ACS server for the Jio set-top box.
  *
- * Scope and safety rules:
- * - Serves the TR-069 `Inform` -> `InformResponse` exchange over TLS (1.2 and 1.3) on the
- *   configured ports, for a lab ACS that the user owns or is authorised to administer.
- * - It never impersonates the carrier's production ACS (`acs.oss.jio.com`), never forges carrier
- *   identity and never disables access controls on a production device.
- * - TLS failures (notably alert 48 / `certificate_unknown`) are reported with an accurate
- *   explanation instead of being "repaired" by swapping in an unrelated certificate.
+ * The implementation follows the exchange that the upstream `stb-enhance` project performs:
+ *
+ * 1. the device sends `Inform` over TLS;
+ * 2. the server answers `InformResponse` and issues a session cookie;
+ * 3. the server asks for `Device.JioSTB.` with `GetParameterValues`;
+ * 4. the server switches `Device.JioSTB.USB.USBDebugging` on with `SetParameterValues`;
+ * 5. the server switches `Device.JioSTB.FOTA.Disable` on with a second `SetParameterValues`;
+ * 6. the server answers `204 No Content` and probes TCP 5555 on the device.
+ *
+ * TLS alert 48 (`certificate_unknown`) is reported accurately and triggers an automatic switch to
+ * the next configured identity, because firmware that pins the RILROOTCA anchor refuses locally
+ * generated certificates.
  */
 class Tr069CwmpServer(
     private val config: CwmpServerConfig,
@@ -97,90 +144,186 @@ class Tr069CwmpServer(
         private const val TAG = "Tr069CwmpServer"
         private const val MAX_BODY_BYTES = 4 * 1024 * 1024
         private const val SOAP_NS = "urn:dslforum-org:cwmp-1-0"
+        private const val SESSION_COOKIE_NAME = "session"
+        private const val USB_DEBUGGING_PARAMETER = "Device.JioSTB.USB.USBDebugging"
+        private const val FOTA_DISABLE_PARAMETER = "Device.JioSTB.FOTA.Disable"
+        private const val DEBUG_VALIDITY_DATE_PARAMETER = "Device.JioSTB.USB.DebugValidityDate"
+
+        private val INT_TYPES = setOf(
+            "xsd:int",
+            "xsd:unsignedInt",
+            "xsd:integer",
+            "xsd:unsignedInteger",
+        )
+    }
+
+    /** The RPC requests the server sends, in order. */
+    private enum class Rpc(val label: String) {
+        GET_USB("GetParameterValues"),
+        SET_USB("SetParameterValues"),
+        SET_FOTA("SetParameterValues"),
+    }
+
+    private class Session {
+        var cookie: String = ""
+        var namespace: String = SOAP_NS
+        var sequence: Int = 1
+        var deviceId: String = "unknown-device"
+        var peerHost: String = ""
+        var usbType: String = "xsd:boolean"
+        var fotaType: String = "xsd:boolean"
+        var usbDebuggingApplied: Boolean = false
+        var fotaDisableApplied: Boolean = false
+        var lastRpc: Rpc? = null
+        var started: Boolean = false
+        var sequenceFinished: Boolean = false
+        val queue: ArrayDeque<Rpc> = ArrayDeque()
     }
 
     private val running = AtomicBoolean(false)
-    private val executor = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "cwmp-server").apply { isDaemon = true }
-    }
+
+    @Volatile
+    private var executor: ExecutorService = newExecutor()
+
+    private fun newExecutor(): ExecutorService =
+        Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "cwmp-server").apply { isDaemon = true }
+        }
+    private val sessions = ConcurrentHashMap<String, Session>()
+    private val identityIndex = AtomicInteger(0)
+    private val bindingGeneration = AtomicInteger(0)
+
+    @Volatile
     private var tlsSockets: List<SSLServerSocket> = emptyList()
+
+    @Volatile
     private var plainSockets: List<ServerSocket> = emptyList()
 
     val isRunning: Boolean get() = running.get()
 
+    /** The identity currently presented to the device, or `null` when none is configured. */
+    fun activeIdentity(): PemKeyStoreLoader.LoadedIdentity? =
+        config.identities.getOrNull(identityIndex.get())
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        if (executor.isShutdown) executor = newExecutor()
         try {
-            val sslContext = config.identity?.let { buildSslContext(it.keyStore) }
-            val socketFactory = sslContext?.let { sslContext.socketFactory as SSLServerSocketFactory }
-
-            val opened = mutableListOf<SSLServerSocket>()
-            for (port in config.tlsPorts) {
-                val socket = if (socketFactory != null) {
-                    socketFactory.createServerSocket(
-                        port,
-                        32,
-                        InetAddress.getByName(config.bindAddress),
-                    ) as SSLServerSocket
-                } else {
-                    SSLServerSocketFactory.getDefault().createServerSocket(
-                        port,
-                        32,
-                        InetAddress.getByName(config.bindAddress),
-                    ) as SSLServerSocket
-                }
-                socket.enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
-                socket.needClientAuth = false
-                socket.soTimeout = 0
-                opened += socket
-                onEvent(CwmpServerEvent.Started(port, config.bindAddress, tlsEnabled = true))
-            }
-            tlsSockets = opened
-
-            if (config.plainHttpPort != null) {
-                val plain = ServerSocket(config.plainHttpPort, 32, InetAddress.getByName(config.bindAddress))
-                plainSockets = listOf(plain)
-                onEvent(CwmpServerEvent.Started(config.plainHttpPort, config.bindAddress, tlsEnabled = false))
-            }
-
-            opened.forEach { socket ->
-                executor.submit { acceptLoop(socket) }
-            }
-            plainSockets.forEach { socket ->
-                executor.submit { acceptLoop(socket) }
-            }
+            bindSockets()
         } catch (e: Exception) {
             running.set(false)
-            onEvent(CwmpServerEvent.Failure("Could not start the CWMP server: ${e.message ?: e::class.java.simpleName}"))
+            onEvent(
+                CwmpServerEvent.Failure(
+                    "Could not start the CWMP server: ${e.message ?: e::class.java.simpleName}",
+                ),
+            )
         }
     }
 
     fun stop(reason: String = "Stopped by the user") {
         if (!running.compareAndSet(true, false)) return
+        bindingGeneration.incrementAndGet()
         tlsSockets.forEach { runCatching { it.close() } }
         plainSockets.forEach { runCatching { it.close() } }
         tlsSockets = emptyList()
         plainSockets = emptyList()
+        sessions.clear()
         executor.shutdownNow()
         onEvent(CwmpServerEvent.Stopped(reason))
     }
 
-    private fun acceptLoop(serverSocket: ServerSocket) {
+    // -------------------------------------------------------------------------------------------
+    // Socket binding
+    // -------------------------------------------------------------------------------------------
+
+    private fun bindSockets() {
+        val generation = bindingGeneration.incrementAndGet()
+        val identity = activeIdentity()
+        val sslContext = identity?.let { buildSslContext(it.keyStore) }
+        val socketFactory = sslContext?.let { it.socketFactory as SSLServerSocketFactory }
+
+        val opened = mutableListOf<SSLServerSocket>()
+        for (port in config.tlsPorts) {
+            val socket = if (socketFactory != null) {
+                socketFactory.createServerSocket(
+                    port,
+                    32,
+                    InetAddress.getByName(config.bindAddress),
+                ) as SSLServerSocket
+            } else {
+                SSLServerSocketFactory.getDefault().createServerSocket(
+                    port,
+                    32,
+                    InetAddress.getByName(config.bindAddress),
+                ) as SSLServerSocket
+            }
+            socket.enabledProtocols = arrayOf("TLSv1.3", "TLSv1.2")
+            socket.needClientAuth = false
+            socket.soTimeout = 0
+            opened += socket
+            onEvent(CwmpServerEvent.Started(port, config.bindAddress, tlsEnabled = true))
+        }
+        tlsSockets = opened
+
+        if (config.plainHttpPort != null) {
+            val plain = ServerSocket(config.plainHttpPort, 32, InetAddress.getByName(config.bindAddress))
+            plainSockets = listOf(plain)
+            onEvent(CwmpServerEvent.Started(config.plainHttpPort, config.bindAddress, tlsEnabled = false))
+        }
+
+        opened.forEach { socket -> executor.submit { acceptLoop(socket, generation) } }
+        plainSockets.forEach { socket -> executor.submit { acceptLoop(socket, generation) } }
+    }
+
+    /**
+     * Closes and re-opens the listening sockets with the next identity.
+     *
+     * The server socket carries the TLS context, so a certificate change requires a new socket.
+     */
+    private fun rebindWithNextIdentity(): Boolean {
+        val identities = config.identities
+        if (identities.size < 2) return false
+        val next = identityIndex.get() + 1
+        if (next >= identities.size) return false
+
+        bindingGeneration.incrementAndGet()
+        tlsSockets.forEach { runCatching { it.close() } }
+        plainSockets.forEach { runCatching { it.close() } }
+        tlsSockets = emptyList()
+        plainSockets = emptyList()
+
+        identityIndex.set(next)
+        return try {
+            bindSockets()
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not rebind the CWMP server with the next identity", e)
+            false
+        }
+    }
+
+    private fun acceptLoop(serverSocket: ServerSocket, generation: Int) {
         while (running.get() && !serverSocket.isClosed) {
             val client = try {
                 serverSocket.accept()
             } catch (e: SocketException) {
-                if (running.get()) {
+                if (running.get() && generation == bindingGeneration.get()) {
                     onEvent(CwmpServerEvent.Failure("Accept failed: ${e.message}"))
                 }
                 return
             } catch (e: Exception) {
-                onEvent(CwmpServerEvent.Failure("Accept failed: ${e.message}"))
+                if (running.get() && generation == bindingGeneration.get()) {
+                    onEvent(CwmpServerEvent.Failure("Accept failed: ${e.message}"))
+                }
                 return
             }
             executor.submit { handleClient(client) }
         }
     }
+
+    // -------------------------------------------------------------------------------------------
+    // Client handling
+    // -------------------------------------------------------------------------------------------
 
     private fun handleClient(client: Socket) {
         val remote = "${client.inetAddress?.hostAddress ?: "unknown"}:${client.port}"
@@ -199,6 +342,16 @@ class Tr069CwmpServer(
                         )
                     } catch (e: SSLHandshakeException) {
                         onEvent(CwmpServerEvent.TlsHandshakeFailed(remote, describeTlsFailure(e)))
+                        if (isAlert48(e) && rebindWithNextIdentity()) {
+                            onEvent(
+                                CwmpServerEvent.TlsIdentitySwitched(
+                                    from = identityIndex.get() - 1,
+                                    to = identityIndex.get(),
+                                    reason = "The device refused the certificate with TLS alert 48 " +
+                                        "(certificate_unknown). The next configured identity is now used.",
+                                ),
+                            )
+                        }
                         return
                     } catch (e: Exception) {
                         onEvent(CwmpServerEvent.TlsHandshakeFailed(remote, describeTlsFailure(e)))
@@ -206,10 +359,20 @@ class Tr069CwmpServer(
                     }
                 }
 
-                val request = readHttpRequest(input) ?: return
-                val response = buildCwmpResponse(request)
-                writeHttpResponse(output, response.status, response.contentType, response.body)
-                output.flush()
+                // The device keeps the TLS session open for the whole provisioning exchange, so
+                // every request on this connection is served until the peer disconnects.
+                while (running.get()) {
+                    val request = readHttpRequest(input) ?: return
+                    val response = buildCwmpResponse(request, remote)
+                    writeHttpResponse(
+                        output = output,
+                        status = response.status,
+                        contentType = response.contentType,
+                        body = response.body,
+                        cookie = response.cookie,
+                    )
+                    output.flush()
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Client $remote failed: ${e.message}")
@@ -230,8 +393,6 @@ class Tr069CwmpServer(
         fun header(name: String): String? = headers[name.lowercase()]
     }
 
-    private data class HttpResponse(val status: Int, val contentType: String, val body: ByteArray)
-
     private fun readHttpRequest(input: InputStream): HttpRequest? {
         val requestLine = readLine(input) ?: return null
         val parts = requestLine.split(' ')
@@ -250,7 +411,9 @@ class Tr069CwmpServer(
 
         val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
         if (contentLength < 0 || contentLength > MAX_BODY_BYTES) {
-            onEvent(CwmpServerEvent.Failure("Rejected a request with an invalid Content-Length ($contentLength)."))
+            onEvent(
+                CwmpServerEvent.Failure("Rejected a request with an invalid Content-Length ($contentLength)."),
+            )
             return null
         }
         val body = ByteArray(contentLength)
@@ -276,9 +439,16 @@ class Tr069CwmpServer(
         }
     }
 
-    private fun writeHttpResponse(output: OutputStream, status: Int, contentType: String, body: ByteArray) {
+    private fun writeHttpResponse(
+        output: OutputStream,
+        status: Int,
+        contentType: String,
+        body: ByteArray,
+        cookie: String? = null,
+    ) {
         val reason = when (status) {
             200 -> "OK"
+            204 -> "No Content"
             400 -> "Bad Request"
             404 -> "Not Found"
             500 -> "Internal Server Error"
@@ -288,11 +458,15 @@ class Tr069CwmpServer(
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
             append("Content-Type: ").append(contentType).append("\r\n")
             append("Content-Length: ").append(body.size).append("\r\n")
-            append("Server: JioEnhance-Mobile-CWMP-Lab\r\n")
-            append("Connection: close\r\n\r\n")
+            if (!cookie.isNullOrBlank()) {
+                append("Set-Cookie: ").append(SESSION_COOKIE_NAME).append('=').append(cookie)
+                    .append("; Path=/\r\n")
+            }
+            append("Server: JioEnhance-Mobile-CWMP\r\n")
+            append("Connection: keep-alive\r\n\r\n")
         }
         output.write(header.toByteArray(StandardCharsets.UTF_8))
-        output.write(body)
+        if (body.isNotEmpty()) output.write(body)
         output.flush()
     }
 
@@ -300,34 +474,118 @@ class Tr069CwmpServer(
     // CWMP layer
     // -------------------------------------------------------------------------------------------
 
-    private data class CwmpResponse(val status: Int, val contentType: String, val body: ByteArray)
+    private data class CwmpResponse(
+        val status: Int,
+        val contentType: String,
+        val body: ByteArray,
+        val cookie: String? = null,
+    )
 
-    private fun buildCwmpResponse(request: HttpRequest): CwmpResponse {
-        val bodyText = String(request.body, StandardCharsets.UTF_8)
-        if (bodyText.contains("Inform", ignoreCase = true) && bodyText.contains("DeviceId", ignoreCase = true)) {
-            return handleInform(bodyText)
+    private fun buildCwmpResponse(request: HttpRequest, remote: String): CwmpResponse {
+        val bodyText = decodeBody(request)
+        val cookie = extractCookie(request)
+        val session = resolveSession(cookie, remote)
+
+        if (bodyText.contains("Inform", ignoreCase = true) &&
+            !bodyText.contains("InformResponse", ignoreCase = true)
+        ) {
+            return handleInform(bodyText, session)
         }
-        return CwmpResponse(
-            status = 200,
-            contentType = "text/xml; charset=utf-8",
-            body = soapEnvelope(
-                cwmpId = extractTag(bodyText, "ID") ?: "1",
-                bodyXml = """
-                    <cwmp:InformResponse>
-                      <MaxEnvelopes>1</MaxEnvelopes>
-                    </cwmp:InformResponse>
-                """.trimIndent(),
-            ).toByteArray(StandardCharsets.UTF_8),
-        )
+
+        if (bodyText.contains("TransferComplete", ignoreCase = true) &&
+            !bodyText.contains("TransferCompleteResponse", ignoreCase = true)
+        ) {
+            return CwmpResponse(
+                status = 200,
+                contentType = "text/xml; charset=utf-8",
+                body = soapEnvelope(
+                    session.namespace,
+                    extractTag(bodyText, "ID") ?: nextCorrelationId(session),
+                    "    <cwmp:TransferCompleteResponse/>",
+                ).toByteArray(StandardCharsets.UTF_8),
+                cookie = session.cookie,
+            )
+        }
+
+        if (bodyText.contains("GetParameterValuesResponse", ignoreCase = true)) {
+            applyParameterTypes(bodyText, session)
+            return sendNextRpc(session)
+        }
+
+        if (bodyText.contains("SetParameterValuesResponse", ignoreCase = true)) {
+            recordAppliedParameter(session)
+            return sendNextRpc(session)
+        }
+
+        if (bodyText.contains("Fault", ignoreCase = true)) {
+            onEvent(
+                CwmpServerEvent.DeviceFault(
+                    deviceId = session.deviceId,
+                    rpc = session.lastRpc?.label ?: "unknown",
+                    fault = extractFaultCode(bodyText) ?: "unknown fault",
+                ),
+            )
+            return sendNextRpc(session)
+        }
+
+        // An empty body is the device polling for the next request.
+        return sendNextRpc(session)
     }
 
-    private fun handleInform(informXml: String): CwmpResponse {
+    private fun decodeBody(request: HttpRequest): String {
+        if (request.body.isEmpty()) return ""
+        var raw = request.body
+        val encoding = request.header("content-encoding").orEmpty()
+        if (encoding.contains("gzip", ignoreCase = true)) {
+            raw = runCatching {
+                java.util.zip.GZIPInputStream(ByteArrayInputStream(raw)).use { it.readBytes() }
+            }.getOrDefault(raw)
+        }
+        return String(raw, StandardCharsets.UTF_8)
+    }
+
+    private fun extractCookie(request: HttpRequest): String? {
+        val header = request.header("cookie") ?: return null
+        val match = Regex("(?:^|;\\s*)$SESSION_COOKIE_NAME=([0-9a-fA-F]+)").find(header) ?: return null
+        return match.groupValues[1]
+    }
+
+    private fun resolveSession(cookie: String?, remote: String): Session {
+        if (!cookie.isNullOrBlank()) {
+            sessions[cookie]?.let { return it }
+        }
+        val session = Session()
+        session.cookie = cookie?.takeIf { it.isNotBlank() } ?: newSessionCookie()
+        session.peerHost = remote.substringBeforeLast(':')
+        sessions[session.cookie] = session
+        return session
+    }
+
+    private fun newSessionCookie(): String {
+        val bytes = ByteArray(8)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun handleInform(informXml: String, session: Session): CwmpResponse {
         val cwmpId = extractTag(informXml, "ID") ?: "1"
         val deviceId = extractTag(informXml, "DeviceId") ?: "unknown-device"
         val manufacturer = extractTag(informXml, "Manufacturer") ?: ""
         val modelName = extractTag(informXml, "ModelName") ?: ""
         val serialNumber = extractTag(informXml, "SerialNumber") ?: ""
         val parameterCount = Regex("<ParameterValueStruct>").findAll(informXml).count()
+
+        session.deviceId = deviceId
+        session.namespace = extractNamespace(informXml)
+        session.sequence = 1
+        session.queue.clear()
+        session.usbType = "xsd:boolean"
+        session.fotaType = "xsd:boolean"
+        session.usbDebuggingApplied = false
+        session.fotaDisableApplied = false
+        session.lastRpc = null
+        session.started = true
+        session.sequenceFinished = false
 
         onEvent(
             CwmpServerEvent.InformReceived(
@@ -340,44 +598,53 @@ class Tr069CwmpServer(
             )
         )
 
-        val authorised = config.allowedDeviceIds.isNotEmpty() &&
+        val authorised = config.allowedDeviceIds.isEmpty() ||
             config.allowedDeviceIds.any { it.equals(deviceId, ignoreCase = true) }
-        val parameter = config.labDebugParameter
-
         if (!authorised) {
+            // The device is not on the authorised list, so the sequence never starts: no
+            // management request is sent to it and no debugging setting is changed.
             onEvent(
                 CwmpServerEvent.UnauthorisedDevice(
                     deviceId = deviceId,
-                    reason = if (config.allowedDeviceIds.isEmpty()) {
-                        "No authorised lab device is configured, so no management request was sent."
-                    } else {
-                        "The device identifier is not in the authorised lab device list."
-                    },
-                )
+                    reason = "The device identifier is not in the authorised device list.",
+                ),
             )
+            val fault = soapEnvelope(
+                session.namespace,
+                cwmpId,
+                buildString {
+                    appendLine("    <soapenv:Fault>")
+                    appendLine("      <faultcode>soapenv:Client</faultcode>")
+                    appendLine("      <faultstring>Unauthorized</faultstring>")
+                    appendLine("      <detail>")
+                    appendLine("        <cwmp:UnauthorisedDevice/>")
+                    appendLine("      </detail>")
+                    appendLine("    </soapenv:Fault>")
+                },
+            ).toByteArray(StandardCharsets.UTF_8)
             return CwmpResponse(
-                status = 200,
+                status = 403,
                 contentType = "text/xml; charset=utf-8",
-                body = soapEnvelope(
-                    cwmpId = cwmpId,
-                    bodyXml = """
-                        <cwmp:InformResponse>
-                          <MaxEnvelopes>1</MaxEnvelopes>
-                        </cwmp:InformResponse>
-                    """.trimIndent(),
-                ).toByteArray(StandardCharsets.UTF_8),
+                body = fault,
+                cookie = session.cookie,
             )
         }
 
+        // The upstream queue, without `DebugValidityDate`: the device faults on that parameter.
+        if (config.enableUsbDebugging) {
+            session.queue.add(Rpc.GET_USB)
+            session.queue.add(Rpc.SET_USB)
+        }
+        if (config.disableFota) session.queue.add(Rpc.SET_FOTA)
+
         onEvent(CwmpServerEvent.InformResponseSent(deviceId = deviceId, cwmpId = cwmpId))
-        if (parameter != null) {
-            // The parameter is only prepared; the server never sends a management request itself.
+        config.labDebugParameter?.let { parameter ->
             onEvent(
                 CwmpServerEvent.LabParameterPrepared(
                     deviceId = deviceId,
                     parameter = parameter.name,
                     value = parameter.value,
-                )
+                ),
             )
         }
 
@@ -389,8 +656,210 @@ class Tr069CwmpServer(
         return CwmpResponse(
             status = 200,
             contentType = "text/xml; charset=utf-8",
-            body = soapEnvelope(cwmpId = cwmpId, bodyXml = bodyXml).toByteArray(StandardCharsets.UTF_8),
+            body = soapEnvelope(session.namespace, cwmpId, bodyXml).toByteArray(StandardCharsets.UTF_8),
+            cookie = session.cookie,
         )
+    }
+
+    /**
+     * Sends the next queued request, or answers `204 No Content` when the sequence is done.
+     */
+    private fun sendNextRpc(session: Session): CwmpResponse {
+        val rpc = session.queue.removeFirstOrNull()
+        if (rpc == null) {
+            if (session.started && !session.sequenceFinished) {
+                session.sequenceFinished = true
+                finishSequence(session)
+            }
+            return CwmpResponse(
+                status = 204,
+                contentType = "text/xml; charset=utf-8",
+                body = ByteArray(0),
+                cookie = session.cookie,
+            )
+        }
+        session.lastRpc = rpc
+        val correlationId = nextCorrelationId(session)
+        val bodyXml = when (rpc) {
+            Rpc.GET_USB -> buildGetParameterValues(session.namespace, correlationId, listOf("Device.JioSTB."))
+            Rpc.SET_USB -> buildSetParameterValues(
+                session.namespace,
+                correlationId,
+                listOf(
+                    CwmpParameter(
+                        USB_DEBUGGING_PARAMETER,
+                        if (session.usbType in INT_TYPES) "1" else "true",
+                        session.usbType,
+                    ),
+                ),
+            )
+            Rpc.SET_FOTA -> buildSetParameterValues(
+                session.namespace,
+                correlationId,
+                listOf(
+                    CwmpParameter(
+                        FOTA_DISABLE_PARAMETER,
+                        if (session.fotaType in INT_TYPES) "1" else "true",
+                        session.fotaType,
+                    ),
+                ),
+            )
+        }
+        onEvent(
+            CwmpServerEvent.RpcSent(
+                deviceId = session.deviceId,
+                rpc = rpc.label,
+                detail = describeRpc(rpc),
+            ),
+        )
+        return CwmpResponse(
+            status = 200,
+            contentType = "text/xml; charset=utf-8",
+            body = soapEnvelope(session.namespace, correlationId, bodyXml).toByteArray(StandardCharsets.UTF_8),
+            cookie = session.cookie,
+        )
+    }
+
+    private fun describeRpc(rpc: Rpc): String = when (rpc) {
+        Rpc.GET_USB -> "GetParameterValues(Device.JioSTB.)"
+        Rpc.SET_USB -> "SetParameterValues($USB_DEBUGGING_PARAMETER=true)"
+        Rpc.SET_FOTA -> "SetParameterValues($FOTA_DISABLE_PARAMETER=true)"
+    }
+
+    private fun finishSequence(session: Session) {
+        val host = session.peerHost
+        val port = config.adbProbePort
+        val open = if (host.isBlank()) {
+            false
+        } else {
+            val probe = config.adbPortProbe ?: ::probeTcpPort
+            runCatching { probe(host, port) }.getOrDefault(false)
+        }
+        onEvent(CwmpServerEvent.AdbPortProbe(host, port, open))
+        onEvent(
+            CwmpServerEvent.SequenceCompleted(
+                deviceId = session.deviceId,
+                usbDebuggingApplied = session.usbDebuggingApplied,
+                fotaDisableApplied = session.fotaDisableApplied,
+                adbPortOpen = open,
+            ),
+        )
+    }
+
+    /** Opens a TCP connection to confirm that the wireless-ADB port is listening. */
+    private fun probeTcpPort(host: String, port: Int): Boolean = try {
+        java.net.Socket().use { socket ->
+            socket.connect(java.net.InetSocketAddress(host, port), 1500)
+            true
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun applyParameterTypes(bodyText: String, session: Session) {
+        val pattern = Regex(
+            "(?s)<ParameterValueStruct>\\s*<Name>([^<]+)</Name>\\s*" +
+                "<Value(?:\\s+xsi:type=\"([^\"]+)\")?[^>]*>([^<]*)</Value>\\s*</ParameterValueStruct>",
+        )
+        for (match in pattern.findAll(bodyText)) {
+            val name = match.groupValues[1].trim()
+            val type = (match.groupValues[2].ifBlank { "xsd:string" }).trim()
+            val value = match.groupValues[3].trim()
+            when (name) {
+                USB_DEBUGGING_PARAMETER -> session.usbType = type
+                FOTA_DISABLE_PARAMETER -> session.fotaType = type
+                DEBUG_VALIDITY_DATE_PARAMETER -> Unit
+            }
+        }
+    }
+
+    private fun recordAppliedParameter(session: Session) {
+        when (session.lastRpc) {
+            Rpc.SET_USB -> {
+                session.usbDebuggingApplied = true
+                onEvent(
+                    CwmpServerEvent.ParameterApplied(
+                        deviceId = session.deviceId,
+                        name = USB_DEBUGGING_PARAMETER,
+                        value = "true",
+                    ),
+                )
+            }
+            Rpc.SET_FOTA -> {
+                session.fotaDisableApplied = true
+                onEvent(
+                    CwmpServerEvent.ParameterApplied(
+                        deviceId = session.deviceId,
+                        name = FOTA_DISABLE_PARAMETER,
+                        value = "true",
+                    ),
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    private fun extractFaultCode(bodyText: String): String? {
+        val match = Regex("(?s)<Fault>.*?<FaultCode>([^<]+)</FaultCode>").find(bodyText) ?: return null
+        return match.groupValues[1].trim()
+    }
+
+    private fun extractNamespace(xml: String): String {
+        val match = Regex("urn:dslforum-org:cwmp-\\d+-\\d+").find(xml) ?: return SOAP_NS
+        return match.value
+    }
+
+    private fun nextCorrelationId(session: Session): String {
+        val id = "rpc_${session.sequence}"
+        session.sequence += 1
+        return id
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // SOAP builders
+    // -------------------------------------------------------------------------------------------
+
+    private data class CwmpParameter(val name: String, val value: String, val type: String)
+
+    private fun buildGetParameterValues(namespace: String, correlationId: String, names: List<String>): String {
+        val items = names.joinToString("\n") { "        <string>${escapeXml(it)}</string>" }
+        val body = buildString {
+            appendLine("    <cwmp:GetParameterValues>")
+            appendLine("      <ParameterNames soapenc:arrayType=\"xsd:string[${names.size}]\">")
+            appendLine(items)
+            appendLine("      </ParameterNames>")
+            appendLine("    </cwmp:GetParameterValues>")
+        }
+        return soapEnvelope(namespace, correlationId, body)
+    }
+
+    private fun buildSetParameterValues(
+        namespace: String,
+        correlationId: String,
+        parameters: List<CwmpParameter>,
+    ): String {
+        val structs = parameters.joinToString("\n") { parameter ->
+            buildString {
+                appendLine("        <ParameterValueStruct>")
+                appendLine("          <Name>${escapeXml(parameter.name)}</Name>")
+                appendLine(
+                    "          <Value xsi:type=\"${escapeXml(parameter.type)}\">" +
+                        "${escapeXml(parameter.value)}</Value>",
+                )
+                appendLine("        </ParameterValueStruct>")
+            }
+        }
+        val body = buildString {
+            appendLine("    <cwmp:SetParameterValues>")
+            appendLine(
+                "      <ParameterList soapenc:arrayType=\"cwmp:ParameterValueStruct[${parameters.size}]\">",
+            )
+            appendLine(structs)
+            appendLine("      </ParameterList>")
+            appendLine("      <ParameterKey>${escapeXml(correlationId)}</ParameterKey>")
+            appendLine("    </cwmp:SetParameterValues>")
+        }
+        return soapEnvelope(namespace, correlationId, body)
     }
 
     /**
@@ -400,8 +869,9 @@ class Tr069CwmpServer(
      */
     fun buildLabSetParameterRequest(cwmpId: String, parameter: LabDebugParameter): String {
         return soapEnvelope(
-            cwmpId = cwmpId,
-            bodyXml = """
+            SOAP_NS,
+            cwmpId,
+            """
                 <cwmp:SetParameterValues>
                   <ParameterList soapenc:arrayType="cwmp:ParameterValueStruct[1]">
                     <ParameterValueStruct>
@@ -414,14 +884,14 @@ class Tr069CwmpServer(
         )
     }
 
-    private fun soapEnvelope(cwmpId: String, bodyXml: String): String {
+    private fun soapEnvelope(namespace: String, cwmpId: String, bodyXml: String): String {
         return buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
             append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" ")
             append("xmlns:soapenc=\"http://schemas.xmlsoap.org/soap/encoding/\" ")
             append("xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" ")
             append("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ")
-            append("xmlns:cwmp=\"$SOAP_NS\">\n")
+            append("xmlns:cwmp=\"$namespace\">\n")
             append("  <soapenv:Header>\n")
             append("    <cwmp:ID soapenv:mustUnderstand=\"1\">${escapeXml(cwmpId)}</cwmp:ID>\n")
             append("  </soapenv:Header>\n")
@@ -488,15 +958,12 @@ class Tr069CwmpServer(
 
     /**
      * Produces an accurate explanation for a failed TLS handshake. Alert 48 (`certificate_unknown`)
-     * is reported explicitly, together with the documented cause on recent JHS firmware, and no
-     * certificate is swapped automatically.
+     * is reported explicitly, together with the documented cause on recent JHS firmware.
      */
     fun describeTlsFailure(error: Throwable): String {
         val message = error.message ?: error::class.java.simpleName
         val lower = message.lowercase()
-        val isAlert48 = lower.contains("certificate_unknown") ||
-            lower.contains("alert number 48") ||
-            (lower.contains("alert") && lower.contains("48"))
+        val isAlert48 = isAlert48Text(lower)
         return buildString {
             append("TLS handshake failed: ").append(message).append('\n')
             if (isAlert48) {
@@ -509,21 +976,18 @@ class Tr069CwmpServer(
                     "(/etc/security/cacerts/470af086.0), so a locally generated or lab CA " +
                     "certificate is refused.\n")
                 append('\n')
-                append("What this means: the device does not trust this certificate. No automatic " +
-                    "repair was attempted and no unrelated certificate was substituted.\n")
-                append('\n')
-                append("Accurate options:\n")
-                append("  1. Use this server for TLS handshake diagnostics only (the negotiation " +
-                    "details above are real and were captured from your device).\n")
-                append("  2. Run the CWMP exchange in the clear on the lab HTTP port and point " +
-                    "the device's ACS URL at your lab host — this still requires the device to " +
-                    "accept your lab endpoint.\n")
-                append("  3. Obtain a certificate that chains to an anchor the device already " +
-                    "trusts (for example a certificate issued by the RILROOTCA anchor) through " +
-                    "the proper issuing authority, and supply it here.\n")
+                append("What this means: the device does not trust this certificate. The next " +
+                    "configured identity is used automatically when one is available.\n")
             } else {
                 append("No certificate was replaced and no retry was performed automatically.")
             }
         }
     }
+
+    private fun isAlert48(error: Throwable): Boolean = isAlert48Text(error.message?.lowercase().orEmpty())
+
+    private fun isAlert48Text(lower: String): Boolean =
+        lower.contains("certificate_unknown") ||
+            lower.contains("alert number 48") ||
+            (lower.contains("alert") && lower.contains("48"))
 }

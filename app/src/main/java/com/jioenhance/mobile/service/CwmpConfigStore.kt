@@ -14,11 +14,17 @@ object CwmpConfigStore {
 
     const val EXTRA_PAYLOAD = "com.jioenhance.mobile.extra.CWMP_CONFIG"
 
+    /** The ports the upstream project listens on for the TR-069 endpoint. */
+    val DEFAULT_TLS_PORTS = listOf(8443, 9443)
+
+    /** The TCP port the box opens for wireless ADB once the provisioning exchange has run. */
+    const val DEFAULT_ADB_PROBE_PORT = 5555
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Serializable
     data class SerializedConfig(
-        val tlsPorts: List<Int> = listOf(8443, 9443),
+        val tlsPorts: List<Int> = DEFAULT_TLS_PORTS,
         val bindAddress: String = "0.0.0.0",
         val labHostname: String = "acs-lab.home.arpa",
         val privateKeyPem: String? = null,
@@ -38,7 +44,7 @@ object CwmpConfigStore {
             null
         }
         return CwmpServerConfig(
-            tlsPorts = payload.tlsPorts.ifEmpty { listOf(8443) },
+            tlsPorts = payload.tlsPorts.ifEmpty { DEFAULT_TLS_PORTS },
             bindAddress = payload.bindAddress,
             labHostname = payload.labHostname,
             identity = identity,
@@ -49,6 +55,7 @@ object CwmpConfigStore {
                 LabDebugParameter(payload.labParameterName, payload.labParameterValue.orEmpty())
             },
             plainHttpPort = payload.plainHttpPort,
+            adbProbePort = DEFAULT_ADB_PROBE_PORT,
         )
     }
 

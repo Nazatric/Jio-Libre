@@ -22,3 +22,6 @@ forged_chain.pem
 stb_apks/
 *.apk
 !app/src/test/resources/*.apk
+
+# Generated verification reports
+upstream-asset-report.json

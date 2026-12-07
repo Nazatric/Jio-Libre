@@ -11,6 +11,8 @@ import com.flyfishxu.kadb.mdns.MdnsConfig
 import com.flyfishxu.kadb.mdns.MdnsEndpoint
 import com.flyfishxu.kadb.mdns.MdnsServiceType
 import com.flyfishxu.kadb.shell.AdbShellResponse
+import com.jioenhance.mobile.service.AdbBackupRestoreClient
+import com.jioenhance.mobile.service.BackupRestoreResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -376,7 +378,7 @@ class AdbConnectionManager(
     }
 
     /** Installs an APK on the STB. */
-    suspend fun install(apkFile: java.io.File, vararg options: String): Result<Unit> {
+    suspend fun install(apkFile: java.io.File, var vararg options: String): Result<Unit> {
         val kadb = kadbInstance
             ?: return Result.failure(IllegalStateException("Not connected to the Jio STB."))
         return withContext(Dispatchers.IO) {
@@ -387,6 +389,23 @@ class AdbConnectionManager(
                     kadb.install(apkFile, *options)
                 }
             }
+        }
+    }
+
+    /**
+     * Restores an Android Backup archive on the STB through the platform `restore:` service.
+     *
+     * The archive is transferred unchanged: the device parses the archive header itself and
+     * shows its own confirmation dialog.
+     */
+    suspend fun restoreBackup(
+        archiveFile: java.io.File,
+        expectedPackages: List<String> = emptyList(),
+    ): BackupRestoreResult {
+        val kadb = kadbInstance
+            ?: return BackupRestoreResult.Failed("Not connected to the Jio STB.", null)
+        return withContext(Dispatchers.IO) {
+            AdbBackupRestoreClient().restore(kadb, archiveFile, expectedPackages)
         }
     }
 

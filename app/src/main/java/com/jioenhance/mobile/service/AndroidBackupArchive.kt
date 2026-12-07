@@ -9,15 +9,31 @@ import java.util.zip.InflaterInputStream
  * Reader/parser for the legacy Android Backup (`.ab`) archive format used by `adb backup` /
  * `adb restore`.
  *
- * Header layout (as produced by `adb backup`, see the upstream `monet_backup.ab`):
+ * The header layout is defined by the platform's `PerformAdbRestoreTask`:
+ *
  * ```
  * ANDROID BACKUP\n
  * <version>\n
  * <compressed 0|1>\n
- * <encryption>\n        ("none" or "AES-256")
- * [<password>\n]       (only present when the encryption is not "none")
+ * <encryption>\n                     ("none" or "AES-256")
  * ```
- * The remaining bytes are the (optionally deflated, optionally AES-256-CBC encrypted) tar payload.
+ *
+ * When the archive is encrypted, five more lines follow, in this exact order:
+ *
+ * ```
+ * <user password salt (hex)>\n
+ * <master key checksum salt (hex)>\n
+ * <PBKDF2 rounds>\n
+ * <user key IV (hex)>\n
+ * <master key blob (hex)>\n
+ * ```
+ *
+ * These are cryptographic material, **not** a plaintext password: an encrypted archive is
+ * decrypted by the device using the password that the user typed on the TV.
+ *
+ * The remaining bytes are the (optionally deflated, optionally AES-256-CBC encrypted) tar
+ * payload. The archive is always transferred to the device unchanged — the device parses the
+ * header itself.
  */
 data class AndroidBackupHeader(
     val magic: String,
@@ -26,8 +42,16 @@ data class AndroidBackupHeader(
     val compressed: Boolean,
     /** The encryption method as written in the header, for example `none` or `AES-256`. */
     val encryptionMethod: String,
-    /** The backup password, when the archive is encrypted. */
-    val password: String?,
+    /** Hex-encoded user password salt (encrypted archives only). */
+    val userPasswordSaltHex: String? = null,
+    /** Hex-encoded master key checksum salt (encrypted archives only). */
+    val masterKeyChecksumSaltHex: String? = null,
+    /** PBKDF2 iteration count (encrypted archives only). */
+    val pbkdf2Rounds: Int? = null,
+    /** Hex-encoded IV of the user key (encrypted archives only). */
+    val userKeyIvHex: String? = null,
+    /** Hex-encoded encrypted master key blob (encrypted archives only). */
+    val masterKeyBlobHex: String? = null,
     val bodyOffset: Int,
 )
 
@@ -35,6 +59,11 @@ object AndroidBackupArchive {
 
     private const val MAGIC = "ANDROID BACKUP\n"
 
+    /**
+     * Parses the archive header.
+     *
+     * @throws IllegalArgumentException when the magic is missing or a header field is invalid.
+     */
     fun parseHeader(raw: ByteArray): AndroidBackupHeader {
         val text = String(raw, Charsets.ISO_8859_1)
         if (!text.startsWith(MAGIC)) {
@@ -53,14 +82,37 @@ object AndroidBackupArchive {
         val compressed = nextLine().trim() == "1"
         val encryptionMethod = nextLine().trim().ifEmpty { "none" }
         val encrypted = !encryptionMethod.equals("none", ignoreCase = true)
-        val password = if (encrypted) nextLine().trim() else null
+
+        if (!encrypted) {
+            return AndroidBackupHeader(
+                magic = MAGIC.trimEnd('\n'),
+                version = version,
+                encrypted = false,
+                compressed = compressed,
+                encryptionMethod = encryptionMethod,
+                bodyOffset = cursor,
+            )
+        }
+
+        // Encrypted archives carry five lines of cryptographic metadata.
+        val userSalt = nextLine().trim()
+        val checksumSalt = nextLine().trim()
+        val rounds = nextLine().trim().toIntOrNull()
+            ?: throw IllegalArgumentException("Invalid PBKDF2 round count in the encrypted archive header.")
+        val userIv = nextLine().trim()
+        val masterKeyBlob = nextLine().trim()
+
         return AndroidBackupHeader(
             magic = MAGIC.trimEnd('\n'),
             version = version,
-            encrypted = encrypted,
+            encrypted = true,
             compressed = compressed,
             encryptionMethod = encryptionMethod,
-            password = password,
+            userPasswordSaltHex = userSalt,
+            masterKeyChecksumSaltHex = checksumSalt,
+            pbkdf2Rounds = rounds,
+            userKeyIvHex = userIv,
+            masterKeyBlobHex = masterKeyBlob,
             bodyOffset = cursor,
         )
     }

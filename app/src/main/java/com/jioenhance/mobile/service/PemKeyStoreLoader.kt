@@ -62,6 +62,11 @@ object PemKeyStoreLoader {
 
     /**
      * Parses a PEM private key and certificate chain into an in-memory [KeyStore].
+     *
+     * The private key is verified against the leaf certificate: signing a probe value with the
+     * key and verifying it with the certificate's public key proves that the key really belongs
+     * to the certificate that will be presented to the device. A mismatch is rejected here
+     * instead of surfacing later as an opaque TLS handshake failure.
      */
     fun load(privateKeyPem: String, certificateChainPem: String, alias: String = "acs-lab"): LoadedIdentity {
         val privateKey = parsePrivateKey(privateKeyPem)
@@ -71,6 +76,62 @@ object PemKeyStoreLoader {
                 "The certificate file does not contain any PEM CERTIFICATE block.",
             )
         }
+        requireKeyMatchesCertificate(privateKey, chain.first())
+        return buildIdentity(privateKey, chain, alias)
+    }
+
+    /**
+     * Parses a single PEM file that contains the private key *and* the certificate chain.
+     *
+     * The upstream `acs_chain.pem` / `forged_chain.pem` files are stored that way, so the app
+     * can consume them without the user having to split them by hand.
+     */
+    fun loadCombinedPem(pem: String, alias: String = "acs"): LoadedIdentity {
+        val trimmed = pem.trim()
+        require(trimmed.isNotEmpty()) { "The PEM file is empty." }
+
+        var privateKey: PrivateKey? = null
+        val chain = mutableListOf<X509Certificate>()
+        val converter = JcaPEMKeyConverter().setProvider(BouncyCastleProvider())
+        val certificateConverter = JcaX509CertificateConverter().setProvider(BouncyCastleProvider())
+
+        PEMParser(StringReader(trimmed)).use { parser ->
+            var obj = parser.readObject()
+            while (obj != null) {
+                when (obj) {
+                    is PEMKeyPair -> if (privateKey == null) {
+                        privateKey = converter.getKeyPair(obj).private
+                    }
+                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> if (privateKey == null) {
+                        privateKey = converter.getPrivateKey(obj)
+                    }
+                    is org.bouncycastle.asn1.sec.ECPrivateKey -> if (privateKey == null) {
+                        privateKey = converter.getPrivateKey(ecPrivateKeyToPrivateKeyInfo(obj))
+                    }
+                    is org.bouncycastle.cert.X509CertificateHolder ->
+                        chain += certificateConverter.getCertificate(obj)
+                    else -> Unit
+                }
+                obj = parser.readObject()
+            }
+        }
+
+        val key = privateKey ?: throw IllegalArgumentException(
+            "The PEM file does not contain a private key. Provide a file with a " +
+                "'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY' or 'BEGIN EC PRIVATE KEY' block.",
+        )
+        if (chain.isEmpty()) {
+            throw IllegalArgumentException("The PEM file does not contain any certificate.")
+        }
+        requireKeyMatchesCertificate(key, chain.first())
+        return buildIdentity(key, chain, alias)
+    }
+
+    private fun buildIdentity(
+        privateKey: PrivateKey,
+        chain: List<X509Certificate>,
+        alias: String,
+    ): LoadedIdentity {
         val keyStore = KeyStore.getInstance("PKCS12").apply {
             load(null, null)
         }
@@ -88,6 +149,66 @@ object PemKeyStoreLoader {
         )
     }
 
+    /**
+     * Verifies that [privateKey] is the private half of [certificate]'s public key.
+     *
+     * The check is performed cryptographically (sign + verify) so it also works for EC keys and
+     * for any other key type that the platform can sign with.
+     */
+    fun requireKeyMatchesCertificate(privateKey: PrivateKey, certificate: X509Certificate) {
+        if (!keyMatchesCertificate(privateKey, certificate)) {
+            throw IllegalArgumentException(
+                "The private key does not match the leaf certificate " +
+                    "(${certificate.subjectDN.name}). The certificate chain and the key file " +
+                    "belong to different identities, so the TLS handshake would fail.",
+            )
+        }
+    }
+
+    /** Returns `true` when [privateKey] signs a value that [certificate]'s public key verifies. */
+    fun keyMatchesCertificate(privateKey: PrivateKey, certificate: X509Certificate): Boolean {
+        val algorithm = signatureAlgorithmFor(privateKey) ?: return false
+        val probe = "jioenhance-key-pairing-probe".toByteArray(Charsets.UTF_8)
+
+        // The platform provider is tried first; BouncyCastle is the fallback because the key
+        // itself may have been produced by BouncyCastle.
+        for (provider in listOf<java.security.Provider?>(null, BouncyCastleProvider())) {
+            val verified = runCatching {
+                val signer = if (provider == null) {
+                    java.security.Signature.getInstance(algorithm)
+                } else {
+                    java.security.Signature.getInstance(algorithm, provider)
+                }
+                signer.initSign(privateKey)
+                signer.update(probe)
+                val signed = signer.sign()
+
+                val verifier = if (provider == null) {
+                    java.security.Signature.getInstance(algorithm)
+                } else {
+                    java.security.Signature.getInstance(algorithm, provider)
+                }
+                verifier.initVerify(certificate.publicKey)
+                verifier.update(probe)
+                verifier.verify(signed)
+            }
+            if (verified.getOrNull() == true) return true
+            Log.w(
+                TAG,
+                "Key/certificate pairing check failed with " +
+                    "${provider?.name ?: "the platform provider"}: ${verified.exceptionOrNull()?.message}",
+            )
+        }
+        return false
+    }
+
+    private fun signatureAlgorithmFor(privateKey: PrivateKey): String? = when (privateKey.algorithm.uppercase()) {
+        "RSA" -> "SHA256withRSA"
+        "EC", "ECDSA" -> "SHA256withECDSA"
+        "DSA" -> "SHA256withDSA"
+        else -> null
+    }
+
     fun parsePrivateKey(pem: String): PrivateKey {
         val trimmed = pem.trim()
         require(trimmed.isNotEmpty()) { "The private key file is empty." }
@@ -97,9 +218,10 @@ object PemKeyStoreLoader {
             while (obj != null) {
                 when (obj) {
                     is PEMKeyPair -> return converter.getKeyPair(obj).private
-                    is PrivateKeyInfoHolder -> return converter.getPrivateKey(obj.info)
-                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo ->
-                        return converter.getPrivateKey(obj)
+                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> return converter.getPrivateKey(obj)
+                    is org.bouncycastle.asn1.sec.ECPrivateKey -> return converter.getPrivateKey(
+                        ecPrivateKeyToPrivateKeyInfo(obj),
+                    )
                     else -> Unit
                 }
                 obj = parser.readObject()
@@ -108,6 +230,28 @@ object PemKeyStoreLoader {
         throw IllegalArgumentException(
             "No supported private key found. Provide a PEM file containing a " +
                 "'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY' or 'BEGIN EC PRIVATE KEY' block.",
+        )
+    }
+
+    /**
+     * Converts a `BEGIN EC PRIVATE KEY` structure into a PKCS#8 [PrivateKeyInfo].
+     *
+     * BouncyCastle's PEM parser returns the raw SEC1 `ECPrivateKey` for that block type, which
+     * the key converter cannot consume directly.
+     */
+    private fun ecPrivateKeyToPrivateKeyInfo(
+        ecKey: org.bouncycastle.asn1.sec.ECPrivateKey,
+    ): org.bouncycastle.asn1.pkcs.PrivateKeyInfo {
+        val parameters = ecKey.parameters
+            ?: throw IllegalArgumentException(
+                "The EC private key does not contain its curve parameters, so it cannot be used.",
+            )
+        return org.bouncycastle.asn1.pkcs.PrivateKeyInfo(
+            org.bouncycastle.asn1.x509.AlgorithmIdentifier(
+                org.bouncycastle.asn1.x9.X9ObjectIdentifiers.id_ecPublicKey,
+                parameters,
+            ),
+            ecKey,
         )
     }
 
@@ -210,9 +354,6 @@ object PemKeyStoreLoader {
         val certificatePem: String,
         val description: CertificateDescription,
     )
-
-    /** Marker wrapper so the PEM parser branch above stays exhaustive. */
-    private class PrivateKeyInfoHolder(val info: org.bouncycastle.asn1.pkcs.PrivateKeyInfo)
 
     init {
         if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {

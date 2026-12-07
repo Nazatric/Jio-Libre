@@ -1,19 +1,24 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+)
+
 package com.jioenhance.mobile.ui.hub
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,567 +27,915 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ScreenshotMonitor
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jioenhance.mobile.ui.LocalAppContainer
-import com.jioenhance.mobile.ui.theme.JioStatusColors
+import com.jioenhance.mobile.ui.components.IconTile
+import com.jioenhance.mobile.ui.components.InstructionBlock
+import com.jioenhance.mobile.ui.components.JioCard
+import com.jioenhance.mobile.ui.components.VerticalGap
+
+/** The four areas of the TV hub. */
+private enum class HubTab(val label: String) {
+    REMOTE("Remote"),
+    APPS("Apps"),
+    VOICE("Voice"),
+    TOOLS("Tools"),
+}
 
 /**
- * Screen 4 — the everyday TV hub.
+ * The TV hub tab: a remote control, app installation, the voice cheat sheet and the tools.
  */
 @Composable
 fun EverydayHubScreen(modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
     val viewModel: EverydayHubViewModel = viewModel(factory = EverydayHubViewModel.factory(container))
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-
-    val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            viewModel.sideloadApk(uri)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.refreshBackups()
-    }
+    val state by viewModel.uiState.collectAsState()
+    var selectedTab by rememberSaveable { mutableStateOf(HubTab.REMOTE) }
 
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .fillMaxSize()
+            .padding(top = 8.dp),
     ) {
-        Text("Everyday TV hub", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            text = "Control the set-top box from your phone, sideload an APK, look up the documented " +
-                "voice commands and recover a misconfigured device.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        // --------------------------------------------------------------- virtual remote
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Virtual TV remote", style = MaterialTheme.typography.titleMedium)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    RemoteButton(
-                        icon = Icons.Filled.Home,
-                        description = "Home",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_HOME, "Home") },
-                    )
-                    RemoteButton(
-                        icon = Icons.Filled.ArrowBack,
-                        description = "Back",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_BACK, "Back") },
-                    )
-                    RemoteButton(
-                        icon = Icons.Filled.Apps,
-                        description = "Recents",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_APP_SWITCH, "Recents") },
-                    )
-                    RemoteButton(
-                        icon = Icons.Filled.Settings,
-                        description = "Settings",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_SETTINGS, "Settings") },
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RemoteButton(
-                        icon = Icons.Filled.KeyboardArrowUp,
-                        description = "Up",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_UP, "Up") },
-                    )
-                    RemoteButton(
-                        icon = Icons.Filled.KeyboardArrowLeft,
-                        description = "Left",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_LEFT, "Left") },
-                    )
-                    RemoteButton(
-                        icon = Icons.Filled.KeyboardArrowRight,
-                        description = "Right",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_RIGHT, "Right") },
-                    )
-                    RemoteButton(
-                        icon = Icons.Filled.KeyboardArrowDown,
-                        description = "Down",
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_DOWN, "Down") },
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_PLAY, "Play") },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Play") }
-                    OutlinedButton(
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_PAUSE, "Pause") },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Pause") }
-                    OutlinedButton(
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_REWIND, "Rewind") },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Rewind") }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_PREVIOUS, "Previous") },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Previous") }
-                    OutlinedButton(
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_FAST_FORWARD, "Fast forward") },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Forward") }
-                    OutlinedButton(
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_STOP, "Stop") },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Stop") }
-                }
-                HorizontalDivider()
-                Text("Volume — press and hold to ramp", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_VOLUME_MUTE, "Mute") },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Mute")
-                    }
-                    FilledTonalButton(
-                        onClick = {},
-                        modifier = Modifier
-                            .weight(1f)
-                            .pointerInput(EverydayHubViewModel.KEYCODE_VOLUME_DOWN) {
-                                detectTapGestures(
-                                    onPress = {
-                                        viewModel.beginKeyHold(
-                                            EverydayHubViewModel.KEYCODE_VOLUME_DOWN,
-                                            "Volume down",
-                                        )
-                                        tryAwaitRelease()
-                                        viewModel.endKeyHold()
-                                    },
-                                )
-                            },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Down")
-                    }
-                    FilledTonalButton(
-                        onClick = {},
-                        modifier = Modifier
-                            .weight(1f)
-                            .pointerInput(EverydayHubViewModel.KEYCODE_VOLUME_UP) {
-                                detectTapGestures(
-                                    onPress = {
-                                        viewModel.beginKeyHold(
-                                            EverydayHubViewModel.KEYCODE_VOLUME_UP,
-                                            "Volume up",
-                                        )
-                                        tryAwaitRelease()
-                                        viewModel.endKeyHold()
-                                    },
-                                )
-                            },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Up")
-                    }
-                }
-                HorizontalDivider()
-                Text("Text input", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = state.textInput,
-                        onValueChange = viewModel::updateTextInput,
-                        label = { Text("Text to type on the TV") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(onClick = viewModel::sendText) { Text("Send") }
-                }
-                state.remoteLog.takeLast(6).forEach { line ->
-                    Text(
-                        text = line,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
+        TabRow(
+            selectedTabIndex = selectedTab.ordinal,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        ) {
+            HubTab.entries.forEach { tab ->
+                Tab(
+                    selected = selectedTab == tab,
+                    onClick = { selectedTab = tab },
+                    text = {
+                        Text(
+                            text = tab.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
             }
         }
 
-        // --------------------------------------------------------------- sideloader
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Wireless APK sideloader", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "Pick an APK from this phone. It is validated (ZIP structure, APK manifest, " +
-                        "SHA-256 and signing certificate), pushed to the set-top box over Wireless ADB " +
-                        "and installed there.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(
-                    onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*")) },
-                    enabled = !state.sideloadBusy,
-                ) {
-                    Icon(Icons.Filled.Upload, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Choose an APK")
-                }
-                if (state.sideloadStatus.isNotBlank()) {
-                    Text(state.sideloadStatus, style = MaterialTheme.typography.bodySmall)
-                }
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "hub-tab",
+            modifier = Modifier.fillMaxSize(),
+        ) { tab ->
+            when (tab) {
+                HubTab.REMOTE -> RemoteTab(state = state, viewModel = viewModel)
+                HubTab.APPS -> AppsTab(state = state, viewModel = viewModel)
+                HubTab.VOICE -> VoiceTab(state = state, viewModel = viewModel)
+                HubTab.TOOLS -> ToolsTab(state = state, viewModel = viewModel)
             }
         }
+    }
+}
 
-        // --------------------------------------------------------------- voice cheat sheet
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Voice command cheat sheet", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "The commands documented by the upstream project. Each entry shows what the " +
-                        "television actually executes, so you know what to say.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                viewModel.voiceCommands.forEach { command ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
+// ---------------------------------------------------------------------------------------------
+// Remote
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun RemoteTab(
+    state: com.jioenhance.mobile.ui.hub.HubUiState,
+    viewModel: EverydayHubViewModel,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            JioCard {
+                Text(text = "Direction pad", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(16.dp)
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(command.category, style = MaterialTheme.typography.titleSmall)
-                            command.sampleUtterances.forEach { utterance ->
-                                Text(
-                                    text = utterance,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                            }
-                            Text(
-                                text = command.executedAction,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        RemoteKeyButton(
+                            icon = Icons.Rounded.ArrowUpward,
+                            label = "Up",
+                            onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_UP, "Up") },
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RemoteKeyButton(
+                                icon = Icons.Rounded.ChevronLeft,
+                                label = "Left",
+                                onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_LEFT, "Left") },
                             )
-                            Text(
-                                text = "On screen: ${command.tvFeedback}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            command.launchTarget()?.let { target ->
-                                TextButton(
-                                    onClick = {
-                                        viewModel.launchVoiceTarget(target.packageName, target.activity, command.category)
-                                    },
-                                ) {
-                                    Icon(Icons.Filled.Mic, contentDescription = null)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Run on the TV")
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(64.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "OK",
+                                        modifier = Modifier.size(30.dp),
+                                    )
                                 }
                             }
+                            RemoteKeyButton(
+                                icon = Icons.Rounded.ChevronRight,
+                                label = "Right",
+                                onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_RIGHT, "Right") },
+                            )
                         }
+                        RemoteKeyButton(
+                            icon = Icons.Rounded.ArrowDownward,
+                            label = "Down",
+                            onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_DOWN, "Down") },
+                        )
                     }
                 }
-                if (state.voiceStatus.isNotBlank()) {
-                    Text(state.voiceStatus, style = MaterialTheme.typography.bodySmall)
-                }
+                VerticalGap(12.dp)
                 Text(
-                    text = "The remote key mapper itself lives on the television: open \"Remote Key Mapper\" " +
-                        "from the TV app drawer to customise which physical button does what.",
+                    text = "Tap OK to press the centre button.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                VerticalGap(8.dp)
+                OutlinedButton(
+                    onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_CENTER, "OK") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Text(text = "Press OK", maxLines = 1)
+                }
+            }
+        }
+
+        item {
+            JioCard {
+                Text(text = "Sound", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HoldKeyTile(
+                        icon = Icons.Rounded.VolumeDown,
+                        label = "Down",
+                        keyCode = EverydayHubViewModel.KEYCODE_VOLUME_DOWN,
+                        keyLabel = "Volume down",
+                        viewModel = viewModel,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HoldKeyTile(
+                        icon = Icons.Rounded.VolumeUp,
+                        label = "Up",
+                        keyCode = EverydayHubViewModel.KEYCODE_VOLUME_UP,
+                        keyLabel = "Volume up",
+                        viewModel = viewModel,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.VolumeOff,
+                        label = "Mute",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_VOLUME_MUTE, "Mute") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                VerticalGap(10.dp)
+                Text(
+                    text = "Hold the volume button to raise or lower it quickly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        // --------------------------------------------------------------- quick controls
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Quick system controls", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.runQuickControl(
-                                "0.5x animation scale",
-                                "settings put global window_animation_scale 0.5; " +
-                                    "settings put global transition_animation_scale 0.5; " +
-                                    "settings put global animator_duration_scale 0.5",
-                            )
-                        },
+        item {
+            JioCard {
+                Text(text = "Playback", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconTile(
+                        icon = Icons.Rounded.SkipPrevious,
+                        label = "Back",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_PREVIOUS, "Previous") },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Snappy UI") }
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.runQuickControl(
-                                "1x animation scale",
-                                "settings put global window_animation_scale 1; " +
-                                    "settings put global transition_animation_scale 1; " +
-                                    "settings put global animator_duration_scale 1",
-                            )
-                        },
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.FastRewind,
+                        label = "Rewind",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_REWIND, "Rewind") },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Normal UI") }
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.PlayArrow,
+                        label = "Play",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_PLAY, "Play") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.Pause,
+                        label = "Pause",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_PAUSE, "Pause") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.SkipNext,
+                        label = "Next",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_NEXT, "Next") },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VerticalGap(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconTile(
+                        icon = Icons.Rounded.FastForward,
+                        label = "Forward",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_FAST_FORWARD, "Fast forward") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.Stop,
+                        label = "Stop",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_STOP, "Stop") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        item {
+            JioCard {
+                Text(text = "System", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconTile(
+                        icon = Icons.Rounded.Home,
+                        label = "Home",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_HOME, "Home") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.ArrowBack,
+                        label = "Back",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_BACK, "Back") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.Settings,
+                        label = "Settings",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_SETTINGS, "Settings") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.Search,
+                        label = "Search",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_SEARCH, "Search") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        label = "Sleep",
+                        onClick = { viewModel.sendKey(EverydayHubViewModel.KEYCODE_POWER, "Power") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        item {
+            JioCard {
+                Text(text = "Type on the TV", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(12.dp)
+                OutlinedTextField(
+                    value = state.textInput,
+                    onValueChange = viewModel::updateTextInput,
+                    label = { Text("Text to type") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                )
+                VerticalGap(10.dp)
+                Button(
+                    onClick = viewModel::sendText,
+                    enabled = state.textInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Keyboard,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = "Send", maxLines = 1)
+                }
+            }
+        }
+
+        if (state.remoteLog.isNotEmpty()) {
+            item {
+                JioCard {
+                    Text(text = "What happened", style = MaterialTheme.typography.titleMedium)
+                    VerticalGap(8.dp)
+                    state.remoteLog.takeLast(6).reversed().forEach { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteKeyButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(56.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .combinedClickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+/**
+ * An icon tile that repeats the key while it is held down.
+ */
+@Composable
+private fun HoldKeyTile(
+    icon: ImageVector,
+    label: String,
+    keyCode: Int,
+    keyLabel: String,
+    viewModel: EverydayHubViewModel,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.width(84.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .size(56.dp)
+                .pointerInput(keyCode) {
+                    detectTapGestures(
+                        onPress = {
+                            viewModel.beginKeyHold(keyCode, keyLabel)
+                            tryAwaitRelease()
+                            viewModel.endKeyHold()
+                        },
+                    )
+                },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apps
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun AppsTab(
+    state: com.jioenhance.mobile.ui.hub.HubUiState,
+    viewModel: EverydayHubViewModel,
+) {
+    val context = LocalContext.current
+    val apkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.sideloadApk(uri)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            JioCard {
+                Text(text = "Install an app", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(8.dp)
+                Text(
+                    text = "Pick an APK file from this phone. It is checked, copied to the box and " +
+                        "installed there.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                VerticalGap(14.dp)
+                Button(
+                    onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Apps,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = "Choose an APK", maxLines = 1)
+                }
+                if (state.sideloadStatus.isNotBlank()) {
+                    VerticalGap(12.dp)
+                    Text(
+                        text = state.sideloadStatus,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item {
+            JioCard {
+                Text(text = "Open on the TV", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(6.dp)
+                Text(
+                    text = "Start an app that is already installed on the box.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                VerticalGap(14.dp)
+                val launchable = listOf(
+                    Triple("Home", "com.klevico.monet", ".HomeActivity"),
+                    Triple("SmartTube", "org.smarttube.stable", null),
+                    Triple("Live TV", "com.fenyx.jtv", null),
+                    Triple("Castle", "com.gxnet.castle.indiatv", null),
+                    Triple("Hotstar", "in.startv.hotstar", null),
+                    Triple("Saavn", "com.jio.media.jiobeats", null),
+                )
+                launchable.chunked(3).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { (label, pkg, activity) ->
+                            IconTile(
+                                icon = Icons.Rounded.Apps,
+                                label = label,
+                                onClick = {
+                                    viewModel.launchVoiceTarget(pkg, activity, label)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                    VerticalGap(12.dp)
+                }
+                if (state.voiceStatus.isNotBlank()) {
+                    Text(
+                        text = state.voiceStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item {
+            JioCard {
+                Text(text = "File manager on the TV", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(8.dp)
+                Text(
+                    text = "Open the AnExplorer file manager that the upgrade installs.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                VerticalGap(12.dp)
+                OutlinedButton(
+                    onClick = {
+                        viewModel.launchVoiceTarget(
+                            "dev.dworks.apps.anexplorer.pro",
+                            null,
+                            "File manager",
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Text(text = "Open file manager", maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Voice
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun VoiceTab(
+    state: com.jioenhance.mobile.ui.hub.HubUiState,
+    viewModel: EverydayHubViewModel,
+) {
+    val commands = viewModel.voiceCommands
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            InstructionBlock(
+                icon = Icons.Rounded.Mic,
+                title = "How to talk to the box",
+                lines = listOf(
+                    "Hold the microphone button on the remote.",
+                    "Say one of the phrases below.",
+                    "Let go and wait for the box to answer.",
+                ),
+            )
+        }
+
+        items(commands) { command ->
+            JioCard {
+                Text(
+                    text = command.category,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                VerticalGap(8.dp)
+                command.sampleUtterances.forEach { utterance ->
+                    Text(
+                        text = utterance,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+                VerticalGap(8.dp)
+                Text(
+                    text = command.tvFeedback,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                command.launchTarget()?.let { target ->
+                    VerticalGap(12.dp)
                     OutlinedButton(
                         onClick = {
-                            viewModel.runQuickControl(
-                                "Disable the promotional screensaver",
-                                "settings put secure screensaver_enabled 0; " +
-                                    "settings put global stb_dream_service 0",
-                            )
+                            viewModel.launchVoiceTarget(target.packageName, target.activity, command.category)
                         },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Text(
+                            text = "Open it on the TV",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.voiceStatus.isNotBlank()) {
+            item {
+                Text(
+                    text = state.voiceStatus,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun ToolsTab(
+    state: com.jioenhance.mobile.ui.hub.HubUiState,
+    viewModel: EverydayHubViewModel,
+) {
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            JioCard {
+                Text(text = "Box tools", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconTile(
+                        icon = Icons.Rounded.ScreenshotMonitor,
+                        label = "Screenshot",
+                        onClick = viewModel::captureScreenshot,
                         modifier = Modifier.weight(1f),
-                    ) { Text("No screensaver") }
-                    OutlinedButton(
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.Refresh,
+                        label = "Restart",
                         onClick = {
                             viewModel.runQuickControl(
                                 "Restart the launcher",
-                                "am force-stop com.klevico.monet; " +
-                                    "am start -n com.klevico.monet/.HomeActivity",
+                                "am start -n com.klevico.monet/.HomeActivity",
                             )
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Restart launcher") }
+                    )
+                    IconTile(
+                        icon = Icons.Rounded.Settings,
+                        label = "Settings",
+                        onClick = {
+                            viewModel.runQuickControl(
+                                "Open the box settings",
+                                "am start -a android.settings.SETTINGS",
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (state.screenshotMessage.isNotBlank()) {
+                    VerticalGap(12.dp)
+                    Text(
+                        text = state.screenshotMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (state.controlStatus.isNotBlank()) {
-                    Text(state.controlStatus, style = MaterialTheme.typography.bodySmall)
+                    VerticalGap(6.dp)
+                    Text(
+                        text = state.controlStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
 
-        // --------------------------------------------------------------- recovery
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Recovery & screenshots", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = viewModel::captureScreenshot) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Capture the TV screen")
-                }
-                if (state.screenshotMessage.isNotBlank()) {
-                    Text(state.screenshotMessage, style = MaterialTheme.typography.bodySmall)
-                }
-                val screenshotPath = state.screenshotPath
-                if (screenshotPath != null) {
-                    val bitmap = remember(screenshotPath) {
-                        BitmapFactory.decodeFile(screenshotPath)?.let {
-                            android.graphics.Bitmap.createScaledBitmap(it, 960, 540, true)
-                        }
-                    }
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Screenshot of the television",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black),
+        item {
+            JioCard {
+                Text(text = "Sound and picture", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(12.dp)
+                OutlinedButton(
+                    onClick = {
+                        viewModel.runQuickControl(
+                            "Clear the box's cache",
+                            "pm trim-caches 512M",
                         )
-                    } else {
-                        Text(
-                            text = "The captured screenshot could not be decoded.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = JioStatusColors.error,
-                        )
-                    }
-                }
-                HorizontalDivider()
-                Text("Interactive ADB shell", style = MaterialTheme.typography.titleSmall)
-                Row(
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    shape = MaterialTheme.shapes.medium,
                 ) {
+                    Text(text = "Free up space", maxLines = 1)
+                }
+                VerticalGap(10.dp)
+                OutlinedButton(
+                    onClick = {
+                        viewModel.runQuickControl(
+                            "Restart the box's launcher",
+                            "am force-stop com.iwedia.ui.rjio.launcher.reliance",
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Text(text = "Restart the stock launcher", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        item {
+            JioCard {
+                Text(text = "Advanced", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(6.dp)
+                Text(
+                    text = "These tools are only needed if something goes wrong.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                VerticalGap(10.dp)
+                TextButton(
+                    onClick = { showAdvanced = !showAdvanced },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (showAdvanced) "Hide the command line" else "Show the command line",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (showAdvanced) {
+                    VerticalGap(8.dp)
                     OutlinedTextField(
                         value = state.shellInput,
                         onValueChange = viewModel::updateShellInput,
                         label = { Text("Command") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
                     )
-                    Button(onClick = viewModel::runShellCommand, enabled = !state.shellBusy) {
-                        Icon(Icons.Filled.Terminal, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Run")
+                    VerticalGap(10.dp)
+                    Button(
+                        onClick = viewModel::runShellCommand,
+                        enabled = state.shellInput.isNotBlank() && !state.shellBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Terminal,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = "Run", maxLines = 1)
                     }
-                }
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 100.dp, max = 260.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    LazyColumn(modifier = Modifier.padding(8.dp)) {
-                        items(state.shellOutput) { line ->
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                            )
+                    if (state.shellOutput.isNotEmpty()) {
+                        VerticalGap(12.dp)
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp),
+                        ) {
+                            LazyColumn(
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                items(state.shellOutput) { line ->
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        VerticalGap(8.dp)
+                        TextButton(
+                            onClick = viewModel::clearShellOutput,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(text = "Clear the output", maxLines = 1)
                         }
                     }
                 }
-                TextButton(onClick = viewModel::clearShellOutput) { Text("Clear output") }
             }
         }
 
-        // --------------------------------------------------------------- backups
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Safety backups", style = MaterialTheme.typography.titleMedium)
+        item {
+            JioCard {
+                Text(text = "Safety backup", style = MaterialTheme.typography.titleMedium)
+                VerticalGap(8.dp)
                 Text(
-                    text = "Every backup stores the package list and the settings of the set-top box " +
-                        "so they can be restored later.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "The upgrade takes a backup before it changes anything. These are the " +
+                        "older ones.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = viewModel::refreshBackups) { Text("Refresh") }
-                }
-                if (state.backups.isEmpty()) {
-                    Text(
-                        text = "No backup has been created yet. Take one in the setup runner before you " +
-                            "change anything.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                VerticalGap(12.dp)
+                OutlinedButton(
+                    onClick = viewModel::refreshBackups,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Text(text = "Refresh the list", maxLines = 1)
                 }
                 state.backups.forEach { backup ->
-                    Row(
+                    VerticalGap(8.dp)
+                    OutlinedButton(
+                        onClick = { viewModel.restoreBackup(backup.substringBefore(" — ")) },
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        shape = MaterialTheme.shapes.medium,
                     ) {
-                        Text(backup, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { viewModel.restoreBackup(backup.substringBefore(" — ")) }) {
-                            Text("Restore")
-                        }
+                        Text(
+                            text = backup,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(8.dp))
     }
 }
-
-@Composable
-private fun RemoteButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    onLongPress: (() -> Unit)? = null,
-) {
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .then(
-                if (onLongPress != null) {
-                    Modifier.combinedClickableCompat(onClick = onClick, onLongClick = onLongPress)
-                } else {
-                    Modifier.clickableCompat(onClick = onClick)
-                }
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-    }
-}
-
-@Composable
-private fun Modifier.clickableCompat(onClick: () -> Unit): Modifier =
-    this.clickable(onClick = onClick)
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
-    this.combinedClickable(
-        onClick = onClick,
-        onLongClick = onLongClick,
-    )
 
 /**
  * Maps a documented voice command to the application it launches on the television.
