@@ -1,12 +1,16 @@
 package com.jioenhance.mobile.service
 
 import android.util.Log
+import org.bouncycastle.asn1.ASN1ObjectIdentifier
+import org.bouncycastle.asn1.ASN1Sequence
 import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
 import org.bouncycastle.asn1.x509.BasicConstraints
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.GeneralName
 import org.bouncycastle.asn1.x509.GeneralNames
 import org.bouncycastle.asn1.x509.KeyUsage
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
 import org.bouncycastle.cert.X509v3CertificateBuilder
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
@@ -90,7 +94,7 @@ object PemKeyStoreLoader {
         val trimmed = pem.trim()
         require(trimmed.isNotEmpty()) { "The PEM file is empty." }
 
-        var privateKey: PrivateKey? = null
+        var rawKey: Any? = null
         val chain = mutableListOf<X509Certificate>()
         val converter = JcaPEMKeyConverter().setProvider(BouncyCastleProvider())
         val certificateConverter = JcaX509CertificateConverter().setProvider(BouncyCastleProvider())
@@ -99,15 +103,9 @@ object PemKeyStoreLoader {
             var obj = parser.readObject()
             while (obj != null) {
                 when (obj) {
-                    is PEMKeyPair -> if (privateKey == null) {
-                        privateKey = converter.getKeyPair(obj).private
-                    }
-                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> if (privateKey == null) {
-                        privateKey = converter.getPrivateKey(obj)
-                    }
-                    is org.bouncycastle.asn1.sec.ECPrivateKey -> if (privateKey == null) {
-                        privateKey = converter.getPrivateKey(ecPrivateKeyToPrivateKeyInfo(obj))
-                    }
+                    is PEMKeyPair -> if (rawKey == null) rawKey = obj
+                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> if (rawKey == null) rawKey = obj
+                    is org.bouncycastle.asn1.sec.ECPrivateKey -> if (rawKey == null) rawKey = obj
                     is org.bouncycastle.cert.X509CertificateHolder ->
                         chain += certificateConverter.getCertificate(obj)
                     else -> Unit
@@ -116,15 +114,40 @@ object PemKeyStoreLoader {
             }
         }
 
-        val key = privateKey ?: throw IllegalArgumentException(
-            "The PEM file does not contain a private key. Provide a file with a " +
-                "'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY' or 'BEGIN EC PRIVATE KEY' block.",
-        )
         if (chain.isEmpty()) {
             throw IllegalArgumentException("The PEM file does not contain any certificate.")
         }
+        val key = buildPrivateKey(rawKey, converter)
         requireKeyMatchesCertificate(key, chain.first())
         return buildIdentity(key, chain, alias)
+    }
+
+    /**
+     * Turns whatever the PEM parser produced into a [PrivateKey].
+     *
+     * Three shapes are supported: a PKCS#8 `PrivateKeyInfo`, a PKCS#1 `PEMKeyPair` and a SEC1
+     * `ECPrivateKey`. The SEC1 structure is not a PKCS#8 container, so it is re-wrapped with the
+     * curve parameters it carries (a named-curve OID or explicit `ECParameters`).
+     */
+    private fun buildPrivateKey(raw: Any?, converter: JcaPEMKeyConverter): PrivateKey {
+        when (raw) {
+            is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> return converter.getPrivateKey(raw)
+            is org.bouncycastle.asn1.sec.ECPrivateKey ->
+                return converter.getPrivateKey(ecPrivateKeyToPrivateKeyInfo(raw))
+            is PEMKeyPair -> {
+                val inner = raw.privateKey
+                return when (inner) {
+                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> converter.getPrivateKey(inner)
+                    is org.bouncycastle.asn1.sec.ECPrivateKey ->
+                        converter.getPrivateKey(ecPrivateKeyToPrivateKeyInfo(inner))
+                    else -> converter.getKeyPair(raw).private
+                }
+            }
+        }
+        throw IllegalArgumentException(
+            "No supported private key found. Provide a PEM file containing a " +
+                "'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY' or 'BEGIN EC PRIVATE KEY' block.",
+        )
     }
 
     private fun buildIdentity(
@@ -213,24 +236,20 @@ object PemKeyStoreLoader {
         val trimmed = pem.trim()
         require(trimmed.isNotEmpty()) { "The private key file is empty." }
         val converter = JcaPEMKeyConverter().setProvider(BouncyCastleProvider())
+        var rawKey: Any? = null
         PEMParser(StringReader(trimmed)).use { parser ->
             var obj = parser.readObject()
             while (obj != null) {
                 when (obj) {
-                    is PEMKeyPair -> return converter.getKeyPair(obj).private
-                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> return converter.getPrivateKey(obj)
-                    is org.bouncycastle.asn1.sec.ECPrivateKey -> return converter.getPrivateKey(
-                        ecPrivateKeyToPrivateKeyInfo(obj),
-                    )
+                    is PEMKeyPair -> if (rawKey == null) rawKey = obj
+                    is org.bouncycastle.asn1.pkcs.PrivateKeyInfo -> if (rawKey == null) rawKey = obj
+                    is org.bouncycastle.asn1.sec.ECPrivateKey -> if (rawKey == null) rawKey = obj
                     else -> Unit
                 }
                 obj = parser.readObject()
             }
         }
-        throw IllegalArgumentException(
-            "No supported private key found. Provide a PEM file containing a " +
-                "'BEGIN PRIVATE KEY', 'BEGIN RSA PRIVATE KEY' or 'BEGIN EC PRIVATE KEY' block.",
-        )
+        return buildPrivateKey(rawKey, converter)
     }
 
     /**
@@ -242,17 +261,18 @@ object PemKeyStoreLoader {
     private fun ecPrivateKeyToPrivateKeyInfo(
         ecKey: org.bouncycastle.asn1.sec.ECPrivateKey,
     ): org.bouncycastle.asn1.pkcs.PrivateKeyInfo {
-        val parameters = ecKey.parameters
-            ?: throw IllegalArgumentException(
-                "The EC private key does not contain its curve parameters, so it cannot be used.",
+        val parameters = ecKey.parametersObject
+        val algorithmIdentifier = when (parameters) {
+            // A named curve: the parameters are the curve OID.
+            is ASN1ObjectIdentifier -> AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters)
+            // Explicit parameters: the parameters are the ECParameters sequence itself.
+            is ASN1Sequence -> AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters)
+            else -> throw IllegalArgumentException(
+                "The EC private key does not contain usable curve parameters, so it cannot be " +
+                    "converted into a PKCS#8 key.",
             )
-        return org.bouncycastle.asn1.pkcs.PrivateKeyInfo(
-            org.bouncycastle.asn1.x509.AlgorithmIdentifier(
-                org.bouncycastle.asn1.x9.X9ObjectIdentifiers.id_ecPublicKey,
-                parameters,
-            ),
-            ecKey,
-        )
+        }
+        return org.bouncycastle.asn1.pkcs.PrivateKeyInfo(algorithmIdentifier, ecKey)
     }
 
     fun parseCertificates(pem: String): List<X509Certificate> {

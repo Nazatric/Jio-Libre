@@ -205,6 +205,14 @@ class Tr069CwmpServer(
     fun activeIdentity(): PemKeyStoreLoader.LoadedIdentity? =
         config.identities.getOrNull(identityIndex.get())
 
+    /** A readable name for one of the configured identities. */
+    private fun identityName(index: Int): String {
+        val identity = config.identities.getOrNull(index)
+            ?: return "identity #$index"
+        return identity.descriptions.firstOrNull()?.subject?.takeIf { it.isNotBlank() }
+            ?: "identity #$index"
+    }
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
         if (executor.isShutdown) executor = newExecutor()
@@ -345,8 +353,8 @@ class Tr069CwmpServer(
                         if (isAlert48(e) && rebindWithNextIdentity()) {
                             onEvent(
                                 CwmpServerEvent.TlsIdentitySwitched(
-                                    from = identityIndex.get() - 1,
-                                    to = identityIndex.get(),
+                                    from = identityName(identityIndex.get() - 1),
+                                    to = identityName(identityIndex.get()),
                                     reason = "The device refused the certificate with TLS alert 48 " +
                                         "(certificate_unknown). The next configured identity is now used.",
                                 ),

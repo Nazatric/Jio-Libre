@@ -378,7 +378,7 @@ class AdbConnectionManager(
     }
 
     /** Installs an APK on the STB. */
-    suspend fun install(apkFile: java.io.File, var vararg options: String): Result<Unit> {
+    suspend fun install(apkFile: java.io.File, vararg options: String): Result<Unit> {
         val kadb = kadbInstance
             ?: return Result.failure(IllegalStateException("Not connected to the Jio STB."))
         return withContext(Dispatchers.IO) {

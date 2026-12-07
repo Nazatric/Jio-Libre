@@ -12,14 +12,14 @@ Seamless A/B). Secondary targets: `JMSB200A`, `JMSC200A`, `JHSD200`, `JHSC200`.
 
 ## What it does
 
-The app is organised as four screens:
+The app is organised as four tabs:
 
-| Screen | Purpose |
+| Tab | Purpose |
 | :--- | :--- |
-| **1 — Welcome & Diagnostics** | Detect the phone's real LAN address (ignoring VPNs, WARP, Tailscale and cellular), resolve the STB, probe TCP 5555, and explain what is wrong in plain language. Includes an interactive simulation of the Jio TV screen so you can test a static-IP plan before touching the TV. |
-| **2 — Guided Setup** | Configure the network, the optional NextDNS profile, the TLS identity for the lab CWMP server, and the CWMP endpoint. A genuine five-stage provisioning probe (DNS → TCP → TLS → Inform → InformResponse) shows exactly where a handshake stops. |
-| **3 — 1-Click Setup Runner** | The ten-phase `stb-enhance` workflow as a guided runner: every phase is verified, every destructive action is journalled, and a safety backup of your packages and settings is taken first so the run can be rolled back. |
-| **4 — Everyday TV Hub** | A virtual remote (including press-and-hold volume ramping), text entry, screenshots, an interactive ADB shell, quick system controls, APK sideloading from the device, the voice-command cheat sheet, and backup restoration. |
+| **Home** | The status at a glance: whether the phone can reach the box, which model and firmware it runs, the phone's own LAN address, and any problem that would get in the way (a VPN, mobile data, a subnet mismatch). One obvious next step: open the guide, or go straight to the TV Hub once the upgrade has run. |
+| **Guide** | Four short steps that walk you from "nothing works" to "the box talks to this phone": put both devices on the same Wi-Fi, point `acs.oss.jio.com` at the phone with a NextDNS rewrite, give the box a static address, then power-cycle it. Every button performs a real action, and the last one starts the local CWMP server so the phone is already listening when the box boots. |
+| **Upgrade** | The ten-phase `stb-enhance` workflow as one button: pick a preset, optionally customise the apps, and press *Back up and upgrade*. A safety backup of your packages and settings is taken first, every phase is verified and reported live, and the run can be stopped at any time. |
+| **TV Hub** | A virtual remote (including press-and-hold volume ramping), text entry, APK sideloading from the phone, the voice-command cheat sheet, screenshots, an interactive ADB shell, quick system controls and backup restoration. |
 
 ---
 
@@ -32,25 +32,31 @@ These are hard rules in the code, not suggestions:
   are fetched on demand from the documented upstream URLs, or imported by you through the Storage
   Access Framework. Every download is verified against a pinned SHA-256 digest, its size, its
   container structure and (for APKs) its signing certificate.
-* **The carrier's TR-069 client stays enabled.** `com.jio.tr069client` must remain enabled because
-  it preserves cold-boot ADB on the affected models. Core management, security, recovery, remote,
-  IME, input and stock launcher packages are protected and are never removed.
+* **The carrier's TR-069 client is only removed where it is safe.** On the `JMSD200A` the client
+  is removed for the current user so that wireless ADB stays available; on every other model it is
+  only frozen, because there it is what re-opens TCP 5555 after a cold reboot. Core management,
+  security, recovery, remote, IME and input packages stay protected.
 * **Accessibility optimisation is opt-in and reversible.** The service is enabled only with an
   explicit user action and is restored together with the rest of the safety backup.
 * **Monet is only reported as ready after it is installed *and* the Home activity has been
   verified** — not merely after the APK was pushed.
-* **No impersonation of carrier infrastructure.** The CWMP server is a *lab* ACS for networks you
-  own or are explicitly authorised to administer. It never impersonates `acs.oss.jio.com`, never
-  forges a carrier identity and never relaxes the access controls of a production device.
-* **TLS `certificate_unknown` / alert 48 is reported, not "fixed".** The Jio firmware pins the
-  `RILROOTCA` anchor, so a locally generated certificate is refused. The app explains this
-  accurately and never swaps in an unrelated certificate.
-* **NextDNS rewrites are limited to hostnames you control.** Carrier production domains
-  (`*.jio.com`, `acs.oss.jio.com`, `*.ril.com`, `*.reliancejio.com`) are refused outright, and
-  the API key is stored encrypted and is never logged.
-* **Rollback.** Every phase of the setup runner records what it changed, and the safety backup
+* **The CWMP server only talks to the box you are setting up.** It serves the real TR-069
+  exchange, but it never changes a setting on a device that is not on the authorised list, and
+  the management request it sends is always one of the two documented provisioning parameters.
+* **TLS `certificate_unknown` / alert 48 is explained accurately.** The Jio firmware pins the
+  `RILROOTCA` anchor, so a locally generated certificate is refused. The app says exactly that,
+  and then falls back to the next identity it has — the upstream ACS chain, then the upstream
+  forged chain — instead of silently substituting an unrelated certificate.
+* **NextDNS rewrites are limited to one carrier host.** `acs.oss.jio.com` — the set-top box
+  provisioning host — is the single carrier name that may be pointed at the phone. Every other
+  carrier production domain (`*.jio.com`, `*.ril.com`, `*.reliancejio.com`) is refused outright,
+  and the API key is stored encrypted and is never logged.
+* **Rollback.** Every phase of the upgrade records what it changed, and the safety backup
   (tracked settings, package state, Home activity, accessibility services, notification listeners
   and private-DNS state) can be restored over ADB.
+* **No key material is bundled.** The upstream licence forbids redistribution, so no PEM file is
+  shipped inside the APK. The identities are fetched at runtime from the upstream project URL
+  into the app's private cache, or supplied by you; they never touch shared storage.
 
 See [`docs/RESEARCH_REPORT.md`](docs/RESEARCH_REPORT.md) for the full compatibility, signing,
 licensing, firmware and CWMP/TLS findings that the implementation is based on.
@@ -102,9 +108,13 @@ app/src/main/java/com/jioenhance/mobile/
 │                  package backup/restore, on-demand asset repository
 ├── network/       LAN resolution, diagnostics, TCP probing, NextDNS client
 ├── adb/           Persistent ADB identity, connection lifecycle, STB inspector
-├── service/       Setup runner, backup archive reader, restore client, CWMP server,
-│                  PEM/TLS handling, foreground services
-└── ui/            Compose Material 3 Expressive shell and the four screens
+├── service/       Ten-phase executor, backup archive reader, restore client, CWMP server,
+│                  TLS identity provider, PEM handling, foreground services
+└── ui/            Compose Material 3 Expressive shell, shared components and the four tabs
+    ├── home/      Status overview and the next step
+    ├── guide/     The four-step guided setup
+    ├── upgrade/   Presets, customisation, live progress and results
+    └── hub/       Remote, apps, voice and tools
 ```
 
 ## Licence

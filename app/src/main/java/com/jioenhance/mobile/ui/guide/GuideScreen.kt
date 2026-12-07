@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.SmartTv
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -275,7 +275,7 @@ private fun WifiStep(
         )
         VerticalGap(12.dp)
         InstructionBlock(
-            icon = Icons.Rounded.SmartTv,
+            icon = Icons.Rounded.Tv,
             title = "On the TV remote",
             lines = listOf(
                 "Press the Home button.",
@@ -448,7 +448,7 @@ private fun AddressStep(
         )
         VerticalGap(16.dp)
         InstructionBlock(
-            icon = Icons.Rounded.SmartTv,
+            icon = Icons.Rounded.Tv,
             title = "On the TV remote",
             lines = listOf(
                 "Press Home, then open Settings.",
@@ -515,7 +515,7 @@ private fun RestartStep(
         )
         VerticalGap(16.dp)
         InstructionBlock(
-            icon = Icons.Rounded.SmartTv,
+            icon = Icons.Rounded.Tv,
             title = "On the TV remote",
             lines = listOf(
                 "Unplug the box's power cable from the wall.",
