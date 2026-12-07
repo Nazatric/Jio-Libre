@@ -56,6 +56,15 @@ class NextDnsApiClient(
         )
     }
 
+    /** Returns the first rewrite for [host], or null when the profile has none. */
+    fun findRewrite(profileId: String, apiKey: String, host: String): NextDnsRewrite? {
+        val profile = sanitizeProfile(profileId)
+        val key = requireKey(apiKey)
+        val base = "https://api.nextdns.io/profiles/$profile/rewrites"
+        return NextDnsJson.parseRewriteList(get(base, key))
+            .firstOrNull { it.name.equals(host, ignoreCase = true) }
+    }
+
     /** Removes every rewrite for [host] and returns how many were deleted. */
     fun removeRewrite(profileId: String, apiKey: String, host: String): Int {
         val profile = sanitizeProfile(profileId)

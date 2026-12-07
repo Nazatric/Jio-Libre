@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "JioEnhance"
+rootProject.name = "JioLibre"
 include(":app")

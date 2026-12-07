@@ -1,8 +1,12 @@
 package com.jioenhance.mobile
 
+import com.jioenhance.mobile.data.EnhanceOptions
+import com.jioenhance.mobile.data.EnhanceOptionsCatalog
 import com.jioenhance.mobile.data.EnhancePlan
 import com.jioenhance.mobile.data.EnhanceTask
+import com.jioenhance.mobile.data.NextDnsGuide
 import com.jioenhance.mobile.data.RunPreset
+import com.jioenhance.mobile.data.StbModel
 import com.jioenhance.mobile.data.StbCatalog
 import com.jioenhance.mobile.data.StbPackages
 import org.junit.Assert.assertEquals
@@ -17,7 +21,9 @@ class EnhancePlanTest {
 
     @Test
     fun fullPlanHasTenUpstreamPhases() {
-        val plan = EnhancePlan.build(RunPreset.FULL, emptySet())
+        // AdGuard is off by default so it cannot replace the NextDNS profile the
+        // unlock depends on; turn it on to exercise the complete upstream script.
+        val plan = EnhancePlan.build(RunPreset.FULL, EnhanceOptions(adGuardDns = true))
         assertEquals(10, plan.size)
         assertEquals((1..10).toList(), plan.map { it.number })
         assertTrue(plan.all { it.tasks.isNotEmpty() })
@@ -113,5 +119,78 @@ class EnhancePlanTest {
         assertTrue(StbPackages.bloatDisableDebloatOnly.contains("com.jio.store"))
         assertTrue(StbPackages.bloatDisableDebloatOnly.contains("com.jio.stb.hotellauncher"))
         assertFalse(StbPackages.bloatDisable.contains("com.jio.store"))
+    }
+
+    @Test
+    fun everySwitchRemovesItsOwnPhase() {
+        val allOff = EnhancePlan.build(
+            RunPreset.FULL,
+            EnhanceOptions(
+                installMonet = false,
+                zeroAccessibility = false,
+                installVoice = false,
+                installRemote = false,
+                installCast = false,
+                adGuardDns = false,
+                installEssentialApps = false,
+                uiSpeed = false,
+                networkTweaks = false
+            )
+        )
+        val titles = allOff.map { it.title }
+        assertFalse(titles.any { it.contains("Monet") })
+        assertFalse(titles.any { it.contains("accessibility", ignoreCase = true) })
+        assertFalse(titles.any { it.contains("voice", ignoreCase = true) })
+        assertFalse(titles.any { it.contains("SmartRemote", ignoreCase = true) })
+        assertFalse(titles.any { it.contains("Cast", ignoreCase = true) })
+        assertFalse(titles.any { it.contains("AdGuard", ignoreCase = true) })
+        assertFalse(titles.any { it.contains("Essential", ignoreCase = true) })
+        assertFalse(titles.any { it.contains("Display", ignoreCase = true) })
+        assertEquals(listOf("Telemetry, OTA and remote exploits", "Carrier bloatware and preinstalled OTT"), titles)
+    }
+
+    @Test
+    fun adGuardCanBeTurnedOffSoNextDnsSurvives() {
+        val plan = EnhancePlan.build(
+            RunPreset.FULL,
+            EnhanceOptions(adGuardDns = false)
+        )
+        assertFalse(plan.any { it.title.contains("AdGuard", ignoreCase = true) })
+        assertTrue(EnhanceOptionsCatalog.all.any { it.key == EnhanceOptionsCatalog.ADGUARD })
+    }
+
+    @Test
+    fun optionCatalogCoversEveryPlanSwitch() {
+        val keys = EnhanceOptionsCatalog.all.map { it.key }.toSet()
+        assertEquals(
+            setOf(
+                EnhanceOptionsCatalog.MONET,
+                EnhanceOptionsCatalog.VOICE,
+                EnhanceOptionsCatalog.REMOTE,
+                EnhanceOptionsCatalog.CAST,
+                EnhanceOptionsCatalog.ADGUARD,
+                EnhanceOptionsCatalog.ESSENTIAL,
+                EnhanceOptionsCatalog.UI_SPEED,
+                EnhanceOptionsCatalog.NETWORK,
+                EnhanceOptionsCatalog.ACCESSIBILITY,
+                EnhanceOptionsCatalog.TR069
+            ),
+            keys
+        )
+    }
+
+    @Test
+    fun jmsd200aStartsWithTheUniversalChainAndHasAFallback() {
+        assertEquals(StbModel.JMSD200A, StbModel.default)
+        assertEquals(com.jioenhance.mobile.data.TlsChain.EMUDHRA, StbModel.JMSD200A.chain)
+        assertEquals(com.jioenhance.mobile.data.TlsChain.RILROOTCA, StbModel.JMSD200A.alternateChain)
+        assertTrue(StbModel.JMSD200A.preserveTr069ByDefault)
+    }
+
+    @Test
+    fun nextDnsGuideBuildsTheTvHostname() {
+        assertEquals("b23f8a.dns.nextdns.io", NextDnsGuide.privateDnsHost("b23f8a"))
+        assertEquals("https://my.nextdns.io/b23f8a/setup", NextDnsGuide.setupUrl("b23f8a"))
+        assertEquals("acs.oss.jio.com", NextDnsGuide.REWRITE_HOST)
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -19,6 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.jioenhance.mobile.data.EnhanceOptionsCatalog
+import com.jioenhance.mobile.data.EnhancePlan
 import com.jioenhance.mobile.data.RunPreset
 import com.jioenhance.mobile.data.SetupSnapshot
 import com.jioenhance.mobile.data.StbCatalog
@@ -30,10 +33,16 @@ fun SetupScreen(
     viewModel: MainViewModel,
     modifier: Modifier = Modifier
 ) {
+    val options = viewModel.currentOptions()
+    val plan = EnhancePlan.build(state.preset, options)
+    val totalSteps = plan.sumOf { it.tasks.size }
+    val visibleOptions = EnhanceOptionsCatalog.all.filter { it.isAvailableFor(state.preset) }
+
     ScreenContainer(modifier = modifier) {
         Text("Run the suite", style = MaterialTheme.typography.headlineSmall)
         Text(
-            text = "The exact command sequence from stb-enhance, executed over wireless ADB.",
+            text = "The exact command sequence from stb-enhance, executed over wireless ADB. " +
+                "Every switch below removes a real group of commands from the run.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -63,6 +72,11 @@ fun SetupScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Text(
+            text = "${plan.size} phases, $totalSteps steps with the switches below.",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
             Column(
@@ -85,10 +99,10 @@ fun SetupScreen(
                     "Optional apps",
                     state.selectedApps.count { StbCatalog.optionalKeys.contains(it) }.toString()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionRow {
                     Button(
                         onClick = { viewModel.runSetup() },
-                        enabled = !setup.running
+                        enabled = !setup.running && plan.isNotEmpty()
                     ) {
                         Text("Run")
                     }
@@ -120,6 +134,43 @@ fun SetupScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("What runs", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "These are the upstream choices for ${state.preset.title}. " +
+                        "Nothing is hidden: turn a switch off and its phase disappears from the plan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                visibleOptions.forEachIndexed { index, option ->
+                    OptionSwitch(
+                        title = option.title,
+                        summary = option.summary,
+                        checked = EnhanceOptionsCatalog.valueOf(options, option.key),
+                        enabled = !setup.running,
+                        onCheckedChange = {
+                            viewModel.setEnhanceOption(option.key, it)
+                        }
+                    )
+                    if (index != visibleOptions.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+                if (state.preset == RunPreset.FULL) {
+                    Text(
+                        text = "Optional apps are chosen on the Apps screen. Required apps are " +
+                            "always part of the full and voice presets.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -165,7 +216,8 @@ fun SetupScreen(
 
                     setup.phaseTitles.forEachIndexed { index, title ->
                         val active = setup.running && index == setup.phaseIndex
-                        val done = index < setup.phaseIndex || (setup.finished && index <= setup.phaseIndex)
+                        val done = index < setup.phaseIndex ||
+                            (setup.finished && index <= setup.phaseIndex)
                         StepMarker(
                             number = index + 1,
                             title = title,
@@ -200,6 +252,11 @@ fun SetupScreen(
                     setup.failures.take(12).forEach { failure ->
                         Text(text = "• $failure", style = MaterialTheme.typography.bodyMedium)
                     }
+                    Text(
+                        text = "Most failures are a package that is already removed or a " +
+                            "permission the firmware does not expose. The run continues.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
         }

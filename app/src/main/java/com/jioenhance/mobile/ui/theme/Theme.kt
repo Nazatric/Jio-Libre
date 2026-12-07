@@ -123,7 +123,7 @@ private val AppShapes = Shapes(
 )
 
 @Composable
-fun JioEnhanceTheme(content: @Composable () -> Unit) {
+fun JioLibreTheme(content: @Composable () -> Unit) {
     MaterialExpressiveTheme(
         colorScheme = DarkScheme,
         typography = AppTypography,

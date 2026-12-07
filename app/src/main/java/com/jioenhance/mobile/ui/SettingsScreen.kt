@@ -25,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.jioenhance.mobile.data.NextDnsGuide
 import com.jioenhance.mobile.data.StbModel
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -40,6 +42,8 @@ fun SettingsScreen(
     var apiKey by remember(state.nextDnsKey) { mutableStateOf(state.nextDnsKey) }
     var linkUrl by remember(state.linkIpUrl) { mutableStateOf(state.linkIpUrl) }
     var confirmReset by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val privateDns = NextDnsGuide.privateDnsHost(state.nextDnsProfile)
 
     ScreenContainer(modifier = modifier) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
@@ -63,7 +67,8 @@ fun SettingsScreen(
                 InfoRow("Interface", state.lanInterface.ifBlank { "—" })
                 InfoRow("VPN detected", if (state.vpnActive) "Yes" else "No")
                 Text(
-                    text = "Both the phone and the STB must be on the same Wi-Fi network.",
+                    text = "The STB must be on this phone's hotspot, or on the same " +
+                        "Wi-Fi network as the phone.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -99,6 +104,11 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Text(
+                    text = state.model.detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -108,7 +118,8 @@ fun SettingsScreen(
                         Text("Keep TR-069 client", style = MaterialTheme.typography.titleMedium)
                         Text(
                             text = "Leave com.jio.tr069client installed so ADB reopens on " +
-                                "cold boot. Recommended on JHS.",
+                                "cold boot. Recommended on JHS and on JMSD200A builds that " +
+                                "report JioOS 2.0.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -133,6 +144,17 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                StatusPill(
+                    label = when {
+                        state.nextDnsVerified -> "Rewrite verified"
+                        state.nextDnsTarget != null -> "Points at ${state.nextDnsTarget}"
+                        else -> "Not verified"
+                    },
+                    active = state.nextDnsVerified
+                )
+                if (privateDns.isNotBlank()) {
+                    CopyableValue(label = "TV Private DNS hostname", value = privateDns)
+                }
                 OutlinedTextField(
                     value = profile,
                     onValueChange = { profile = it.trim() },
@@ -155,7 +177,7 @@ fun SettingsScreen(
                     placeholder = { Text("https://link-ip.nextdns.io/…") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionRow {
                     Button(
                         onClick = {
                             viewModel.saveNextDns(profile, apiKey, linkUrl)
@@ -164,6 +186,15 @@ fun SettingsScreen(
                         enabled = !state.busy
                     ) {
                         Text("Apply rewrite")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.saveNextDns(profile, apiKey, linkUrl)
+                            viewModel.verifyNextDns()
+                        },
+                        enabled = !state.busy
+                    ) {
+                        Text("Verify")
                     }
                     OutlinedButton(
                         onClick = {
@@ -180,7 +211,22 @@ fun SettingsScreen(
                     ) {
                         Text("Remove")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            openUrl(context, NextDnsGuide.setupUrl(profile))
+                        }
+                    ) {
+                        Text("Open NextDNS")
+                    }
                 }
+                Text(
+                    text = "The TV's Private DNS field needs the hostname above. If your TV " +
+                        "has no Private DNS menu, use the two DNS servers under Linked IP on " +
+                        "the NextDNS setup page. Do not enter the phone address as DNS: an " +
+                        "unrooted app cannot listen on port 53.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -191,7 +237,7 @@ fun SettingsScreen(
             ) {
                 Text("About", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "JioEnhance Mobile 1.0.0. A native port of " +
+                    text = "Jio Libre 1.1.0. A native port of " +
                         "Adityaraj3136/stb-enhance, with the CWMP flow from " +
                         "krishnasen2401/jiostb and the hardware notes from FerroSTB.",
                     style = MaterialTheme.typography.bodyMedium,

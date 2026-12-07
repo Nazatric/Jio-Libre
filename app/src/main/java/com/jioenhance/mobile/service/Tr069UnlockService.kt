@@ -14,7 +14,6 @@ import androidx.core.app.NotificationCompat
 import com.jioenhance.mobile.R
 import com.jioenhance.mobile.StbConstants
 import com.jioenhance.mobile.data.AppPrefs
-import com.jioenhance.mobile.data.StbFamily
 import com.jioenhance.mobile.data.StbModel
 import com.jioenhance.mobile.data.TlsChain
 import com.jioenhance.mobile.data.UnlockBus
@@ -26,6 +25,7 @@ import com.jioenhance.mobile.network.NetProbe
 import com.jioenhance.mobile.network.PemKeyStoreLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -44,6 +44,7 @@ class Tr069UnlockService : Service() {
     private var ports: List<Int> = DEFAULT_PORTS.toList()
     private var engine: CwmpEngine? = null
     private var server: CwmpTlsServer? = null
+    private var unlockJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -60,14 +61,26 @@ class Tr069UnlockService : Service() {
 
         val prefs = AppPrefs(this)
         model = StbModel.fromName(intent?.getStringExtra(EXTRA_MODEL) ?: prefs.modelName)
+        val requestedChain = intent?.getStringExtra(EXTRA_CHAIN)
+            ?.let { name -> TlsChain.entries.firstOrNull { it.name == name } }
+        activeChain = requestedChain ?: model.chain
         val requested = intent?.getIntArrayExtra(EXTRA_PORTS)
             ?.filter { it in 1024..65535 }
             ?.takeIf { it.isNotEmpty() }
             ?: DEFAULT_PORTS.toList()
         ports = requested
 
+        // A second Start (or a chain override) re-enters the same instance.
+        // Stop the old listeners and job first so two servers never share the ports.
+        server?.stop()
+        server = null
+        engine = null
+        unlockJob?.cancel()
+        failures.set(0)
+        swapDone.set(false)
+
         startForegroundCompat()
-        scope.launch { runUnlock() }
+        unlockJob = scope.launch { runUnlock() }
         return START_NOT_STICKY
     }
 
@@ -76,14 +89,15 @@ class Tr069UnlockService : Service() {
         UnlockBus.update {
             it.copy(
                 running = true,
-                chain = model.chain,
+                chain = activeChain,
                 stage = UnlockSnapshot.STAGE_SERVER
             )
         }
-        UnlockBus.log("[UNLOCK] Starting for ${model.display} (${model.family.name})")
+        UnlockBus.log(
+            "[UNLOCK] Starting for ${model.display} with the ${activeChain.label} chain"
+        )
         acquireLocks()
 
-        activeChain = model.chain
         val loaded = try {
             loadChain(activeChain)
         } catch (error: Exception) {
@@ -92,10 +106,9 @@ class Tr069UnlockService : Service() {
         }
 
         val cwmpEngine = CwmpEngine(
-            preferredRoot = if (model.family == StbFamily.JMS) {
-                CwmpEngine.ROOT_JSTB
-            } else {
-                CwmpEngine.ROOT_JIOSTB
+            preferredRoot = when (activeChain) {
+                TlsChain.RILROOTCA -> CwmpEngine.ROOT_JSTB
+                TlsChain.EMUDHRA -> CwmpEngine.ROOT_JIOSTB
             },
             log = { UnlockBus.log(it) },
             listener = object : CwmpListener {
@@ -246,14 +259,14 @@ class Tr069UnlockService : Service() {
                 val power = getSystemService(Context.POWER_SERVICE) as PowerManager
                 wakeLock = power.newWakeLock(
                     PowerManager.PARTIAL_WAKE_LOCK,
-                    "JioEnhance:tr069"
+                    "JioLibre:tr069"
                 ).apply { setReferenceCounted(false); acquire() }
             }
             if (wifiLock == null) {
                 val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
                 wifiLock = wifi.createWifiLock(
                     WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                    "JioEnhance:wifi"
+                    "JioLibre:wifi"
                 ).apply { setReferenceCounted(false); acquire() }
             }
         } catch (error: Exception) {
@@ -273,7 +286,7 @@ class Tr069UnlockService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "ADB unlock server",
+                "Jio Libre unlock server",
                 NotificationManager.IMPORTANCE_LOW
             ).apply { description = "Keeps the TR-069 unlock server running" }
             manager.createNotificationChannel(channel)
@@ -288,7 +301,7 @@ class Tr069UnlockService : Service() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_unlock)
-            .setContentTitle("ADB unlock server active")
+            .setContentTitle("Jio Libre unlock server active")
             .setContentText("Listening on 8443, 9443 and 7443 for your Jio STB")
             .setOngoing(true)
             .setSilent(true)
@@ -315,6 +328,7 @@ class Tr069UnlockService : Service() {
         const val ACTION_STOP = "com.jioenhance.mobile.action.STOP_TR069"
         const val EXTRA_MODEL = "model"
         const val EXTRA_PORTS = "ports"
+        const val EXTRA_CHAIN = "chain"
         const val CHANNEL_ID = "tr069_unlock"
         const val NOTIFICATION_ID = 8443
         private const val TLS_FAILURE_THRESHOLD = 2
@@ -324,18 +338,22 @@ class Tr069UnlockService : Service() {
             StbConstants.CWMP_PORT_ALT
         )
 
-        fun start(context: Context, model: StbModel, ports: IntArray = DEFAULT_PORTS) {
+        fun start(
+            context: Context,
+            model: StbModel,
+            ports: IntArray = DEFAULT_PORTS,
+            chainOverride: TlsChain? = null
+        ) {
             val intent = Intent(context, Tr069UnlockService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_MODEL, model.name)
                 .putExtra(EXTRA_PORTS, ports)
+            if (chainOverride != null) intent.putExtra(EXTRA_CHAIN, chainOverride.name)
             context.startForegroundService(intent)
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, Tr069UnlockService::class.java)
-                .setAction(ACTION_STOP)
-            context.startService(intent)
+            context.stopService(Intent(context, Tr069UnlockService::class.java))
         }
     }
 }

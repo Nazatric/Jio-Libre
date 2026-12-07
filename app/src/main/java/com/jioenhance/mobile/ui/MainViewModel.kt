@@ -9,7 +9,10 @@ import com.jioenhance.mobile.adb.AdbSession
 import com.jioenhance.mobile.adb.KadbConnector
 import com.jioenhance.mobile.data.AppPrefs
 import com.jioenhance.mobile.data.AssetKind
+import com.jioenhance.mobile.data.EnhanceOptions
+import com.jioenhance.mobile.data.EnhanceOptionsCatalog
 import com.jioenhance.mobile.data.EnhancePlan
+import com.jioenhance.mobile.data.NextDnsGuide
 import com.jioenhance.mobile.data.RunPreset
 import com.jioenhance.mobile.data.SetupBus
 import com.jioenhance.mobile.data.StbApk
@@ -17,6 +20,7 @@ import com.jioenhance.mobile.data.StbAssetRepository
 import com.jioenhance.mobile.data.StbCatalog
 import com.jioenhance.mobile.data.StbEnhanceExecutor
 import com.jioenhance.mobile.data.StbModel
+import com.jioenhance.mobile.data.TlsChain
 import com.jioenhance.mobile.data.UnlockBus
 import com.jioenhance.mobile.network.NetProbe
 import com.jioenhance.mobile.network.NextDnsApiClient
@@ -45,9 +49,21 @@ data class AppUiState(
     val nextDnsProfile: String = "",
     val nextDnsKey: String = "",
     val linkIpUrl: String = "",
+    val nextDnsVerified: Boolean = false,
+    val nextDnsTarget: String? = null,
     val preserveTr069: Boolean = true,
+    val installMonet: Boolean = true,
+    val zeroAccessibility: Boolean = true,
+    val installVoice: Boolean = true,
+    val installRemote: Boolean = true,
+    val installCast: Boolean = true,
+    val adGuardDns: Boolean = false,
+    val installEssentialApps: Boolean = true,
+    val uiSpeed: Boolean = true,
+    val networkTweaks: Boolean = true,
     val adbConnected: Boolean = false,
     val adbModel: String = "",
+    val stbPortOpen: Boolean? = null,
     val busy: Boolean = false,
     val message: String? = null,
     val console: String = "",
@@ -73,6 +89,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             nextDnsKey = prefs.nextDnsApiKey,
             linkIpUrl = prefs.linkIpUrl,
             preserveTr069 = prefs.preserveTr069,
+            installMonet = prefs.installMonet,
+            zeroAccessibility = prefs.zeroAccessibility,
+            installVoice = prefs.installVoice,
+            installRemote = prefs.installRemote,
+            installCast = prefs.installCast,
+            adGuardDns = prefs.adGuardDns,
+            installEssentialApps = prefs.installEssentialApps,
+            uiSpeed = prefs.uiSpeed,
+            networkTweaks = prefs.networkTweaks,
             cachedApks = StbCatalog.apks.filter { assets.isApkReady(it) }.map { it.key }.toSet()
         )
     )
@@ -100,6 +125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshNetwork() {
         val address = WifiIpResolver.resolve(getApplication())
+        val previous = _state.value.lanIp
         _state.update {
             it.copy(
                 lanIp = address?.ip,
@@ -107,11 +133,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 vpnActive = address?.vpnActive == true
             )
         }
+        val creds = _state.value
+        if (address?.ip != null && address.ip != previous &&
+            creds.nextDnsProfile.isNotBlank() && creds.nextDnsKey.isNotBlank()
+        ) {
+            // The hotspot address changes when Android restarts tethering. Check the
+            // rewrite against the new address instead of showing a stale "verified".
+            verifyNextDns()
+        }
     }
 
     fun setStbIp(value: String) {
-        prefs.stbIp = value.trim()
-        _state.update { it.copy(stbIp = value.trim(), adbConnected = false) }
+        val trimmed = value.trim()
+        if (trimmed == _state.value.stbIp) return
+        viewModelScope.launch {
+            runCatching { session?.close() }
+            session = null
+        }
+        prefs.stbIp = trimmed
+        _state.update {
+            it.copy(
+                stbIp = trimmed,
+                adbConnected = false,
+                adbModel = "",
+                stbPortOpen = null
+            )
+        }
     }
 
     fun setModel(model: StbModel) {
@@ -137,6 +184,86 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(preserveTr069 = value) }
     }
 
+    fun setInstallMonet(value: Boolean) {
+        prefs.installMonet = value
+        _state.update { it.copy(installMonet = value) }
+    }
+
+    fun setZeroAccessibility(value: Boolean) {
+        prefs.zeroAccessibility = value
+        _state.update { it.copy(zeroAccessibility = value) }
+    }
+
+    fun setInstallVoice(value: Boolean) {
+        prefs.installVoice = value
+        _state.update { it.copy(installVoice = value) }
+    }
+
+    fun setInstallRemote(value: Boolean) {
+        prefs.installRemote = value
+        _state.update { it.copy(installRemote = value) }
+    }
+
+    fun setInstallCast(value: Boolean) {
+        prefs.installCast = value
+        _state.update { it.copy(installCast = value) }
+    }
+
+    fun setAdGuardDns(value: Boolean) {
+        prefs.adGuardDns = value
+        _state.update { it.copy(adGuardDns = value) }
+    }
+
+    fun setInstallEssentialApps(value: Boolean) {
+        prefs.installEssentialApps = value
+        _state.update { it.copy(installEssentialApps = value) }
+    }
+
+    fun setUiSpeed(value: Boolean) {
+        prefs.uiSpeed = value
+        _state.update { it.copy(uiSpeed = value) }
+    }
+
+    fun setNetworkTweaks(value: Boolean) {
+        prefs.networkTweaks = value
+        _state.update { it.copy(networkTweaks = value) }
+    }
+
+    /** One entry point for the generated Suite switches. */
+    fun setEnhanceOption(key: String, value: Boolean) {
+        when (key) {
+            EnhanceOptionsCatalog.MONET -> setInstallMonet(value)
+            EnhanceOptionsCatalog.VOICE -> setInstallVoice(value)
+            EnhanceOptionsCatalog.REMOTE -> setInstallRemote(value)
+            EnhanceOptionsCatalog.CAST -> setInstallCast(value)
+            EnhanceOptionsCatalog.ADGUARD -> setAdGuardDns(value)
+            EnhanceOptionsCatalog.ESSENTIAL -> setInstallEssentialApps(value)
+            EnhanceOptionsCatalog.UI_SPEED -> setUiSpeed(value)
+            EnhanceOptionsCatalog.NETWORK -> setNetworkTweaks(value)
+            EnhanceOptionsCatalog.ACCESSIBILITY -> setZeroAccessibility(value)
+            EnhanceOptionsCatalog.TR069 -> setPreserveTr069(value)
+        }
+    }
+
+    fun enhanceOptionValue(key: String): Boolean =
+        EnhanceOptionsCatalog.valueOf(currentOptions(), key)
+
+    fun currentOptions(): EnhanceOptions = _state.value.let { state ->
+        EnhanceOptions(
+            selectedApps = state.selectedApps,
+            preserveTr069 = state.preserveTr069,
+            installMonet = state.installMonet,
+            zeroAccessibility = state.zeroAccessibility,
+            installVoice = state.installVoice,
+            installRemote = state.installRemote,
+            installCast = state.installCast,
+            adGuardDns = state.adGuardDns,
+            installEssentialApps = state.installEssentialApps,
+            uiSpeed = state.uiSpeed,
+            networkTweaks = state.networkTweaks
+        )
+    }
+
     fun saveNextDns(profile: String, key: String, link: String) {
         prefs.nextDnsProfile = profile.trim()
         prefs.nextDnsApiKey = key.trim()
@@ -145,8 +272,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 nextDnsProfile = profile.trim(),
                 nextDnsKey = key.trim(),
-                linkIpUrl = link.trim()
+                linkIpUrl = link.trim(),
+                nextDnsVerified = false,
+                nextDnsTarget = null
             )
+        }
+    }
+
+    /**
+     * Reads the rewrite back from NextDNS and checks that it points at this
+     * phone. This is a real API call, not a UI-only flag.
+     */
+    fun verifyNextDns() {
+        val current = _state.value
+        val profile = current.nextDnsProfile.trim()
+        val key = current.nextDnsKey.trim()
+        val ip = current.lanIp
+        if (profile.isEmpty() || key.isEmpty()) {
+            _state.update { it.copy(message = "Enter the NextDNS profile ID and API key first") }
+            return
+        }
+        if (ip.isNullOrBlank()) {
+            _state.update { it.copy(message = "No Wi-Fi IPv4 address found") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, message = "Checking the NextDNS rewrite…") }
+            try {
+                val rewrite = withContext(Dispatchers.IO) {
+                    nextDns.findRewrite(profile, key, NextDnsGuide.REWRITE_HOST)
+                }
+                val matches = rewrite?.content?.trim() == ip
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        nextDnsVerified = matches,
+                        nextDnsTarget = rewrite?.content,
+                        message = when {
+                            rewrite == null ->
+                                "No rewrite for acs.oss.jio.com yet. Tap Apply rewrite."
+                            matches ->
+                                "Verified: acs.oss.jio.com → $ip"
+                            else ->
+                                "The rewrite points at ${rewrite.content}, not $ip. Apply it again."
+                        }
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        nextDnsVerified = false,
+                        message = error.message ?: "NextDNS check failed"
+                    )
+                }
+            }
         }
     }
 
@@ -169,16 +349,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val profileInfo = nextDns.validate(profile, key)
-                    val outcome = nextDns.applyRewrite(profile, key, "acs.oss.jio.com", ip)
-                    profileInfo to outcome
+                    val outcome = nextDns.applyRewrite(profile, key, NextDnsGuide.REWRITE_HOST, ip)
+                    val readBack = nextDns.findRewrite(profile, key, NextDnsGuide.REWRITE_HOST)
+                    Triple(profileInfo, outcome, readBack?.content)
                 }
+                val confirmed = result.third?.trim() == ip
                 _state.update {
                     it.copy(
                         busy = false,
-                        message =
-                            "acs.oss.jio.com -> $ip on profile " +
+                        nextDnsVerified = confirmed,
+                        nextDnsTarget = result.third,
+                        message = if (confirmed) {
+                            "acs.oss.jio.com → $ip on profile " +
                                 "${result.first.name.ifBlank { profile }} " +
                                 "(replaced ${result.second.deleted})"
+                        } else {
+                            "NextDNS accepted the change but returned " +
+                                "${result.third ?: "no rewrite"}. Tap Verify."
+                        }
                     )
                 }
             } catch (error: Exception) {
@@ -199,10 +387,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(busy = true, message = "Removing NextDNS rewrite…") }
             try {
                 val deleted = withContext(Dispatchers.IO) {
-                    nextDns.removeRewrite(current.nextDnsProfile, current.nextDnsKey, "acs.oss.jio.com")
+                    nextDns.removeRewrite(current.nextDnsProfile, current.nextDnsKey, NextDnsGuide.REWRITE_HOST)
                 }
                 _state.update {
-                    it.copy(busy = false, message = "Removed $deleted rewrite(s) for acs.oss.jio.com")
+                    it.copy(
+                        busy = false,
+                        nextDnsVerified = false,
+                        nextDnsTarget = null,
+                        message = "Removed $deleted rewrite(s) for acs.oss.jio.com"
+                    )
                 }
             } catch (error: Exception) {
                 _state.update {
@@ -233,9 +426,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------------- unlock
 
-    fun startUnlock() {
+    fun startUnlock(chainOverride: TlsChain? = null) {
         val model = _state.value.model
-        Tr069UnlockService.start(getApplication(), model)
+        Tr069UnlockService.start(getApplication(), model, chainOverride = chainOverride)
+    }
+
+    fun restartUnlock(chainOverride: TlsChain? = null) {
+        // The service tears down its old listeners when it receives a new Start,
+        // so this is safe while a run is in progress.
+        startUnlock(chainOverride)
     }
 
     fun stopUnlock() {
@@ -274,6 +473,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             adbConnected = true,
                             adbModel = result.model,
+                            stbPortOpen = true,
                             busy = false,
                             message = "Connected to ${result.model}"
                         )
@@ -315,6 +515,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val open = withContext(Dispatchers.IO) { NetProbe.isTcpOpen(ip, StbConstants.ADB_PORT) }
             _state.update {
                 it.copy(
+                    stbPortOpen = open,
                     message = if (open) {
                         "Port 5555 is open on $ip"
                     } else {
@@ -330,41 +531,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun runSetup() {
         if (SetupBus.state.value.running) return
         val preset = _state.value.preset
-        val selected = _state.value.selectedApps
+        val plan = EnhancePlan.build(preset, currentOptions())
+        if (plan.isEmpty()) {
+            _state.update {
+                it.copy(
+                    message = "Nothing is selected for this preset. Turn at least one option on."
+                )
+            }
+            return
+        }
 
         setupJob = viewModelScope.launch {
             val active = ensureSession() ?: return@launch
-            val plan = EnhancePlan.build(preset, selected, _state.value.preserveTr069)
             SetupBus.begin(preset, plan)
             val executor = StbEnhanceExecutor(active, assets) { SetupBus.log(it) }
-            val outcome = executor.run(
-                plan,
-                object : StbEnhanceExecutor.Hooks {
-                    override fun onPhase(index: Int, phase: com.jioenhance.mobile.data.EnhancePhase) {
-                        SetupBus.phase(index)
-                    }
+            try {
+                val outcome = executor.run(
+                    plan,
+                    object : StbEnhanceExecutor.Hooks {
+                        override fun onPhase(
+                            index: Int,
+                            phase: com.jioenhance.mobile.data.EnhancePhase
+                        ) {
+                            SetupBus.phase(index)
+                        }
 
-                    override fun onTask(task: com.jioenhance.mobile.data.EnhanceTask) {
-                        SetupBus.task(task.label)
-                    }
+                        override fun onTask(task: com.jioenhance.mobile.data.EnhanceTask) {
+                            SetupBus.task(task.label)
+                        }
 
-                    override fun onTaskFinished(
-                        task: com.jioenhance.mobile.data.EnhanceTask,
-                        success: Boolean,
-                        detail: String
-                    ) {
-                        SetupBus.taskDone(!success, task.label)
+                        override fun onTaskFinished(
+                            task: com.jioenhance.mobile.data.EnhanceTask,
+                            success: Boolean,
+                            detail: String
+                        ) {
+                            SetupBus.taskDone(!success, task.label)
+                        }
                     }
-                }
-            )
-            SetupBus.finish(
-                if (outcome.success) null else "${outcome.failures.size} step(s) failed"
-            )
-            _state.update {
-                it.copy(
-                    message = if (outcome.success) "Setup finished" else "Setup finished with warnings",
-                    cachedApks = refreshCached()
                 )
+                SetupBus.finish(
+                    if (outcome.success) null else "${outcome.failures.size} step(s) failed"
+                )
+                _state.update {
+                    it.copy(
+                        message = if (outcome.success) {
+                            "Setup finished"
+                        } else {
+                            "Setup finished with warnings"
+                        },
+                        cachedApks = refreshCached()
+                    )
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                SetupBus.log("[Setup] Cancelled")
+                SetupBus.finish("Cancelled")
+                throw error
+            } catch (error: Exception) {
+                val detail = error.message ?: error.javaClass.simpleName
+                SetupBus.log("[Setup] Stopped: $detail")
+                SetupBus.finish(detail)
+                _state.update {
+                    it.copy(
+                        adbConnected = false,
+                        message = "Setup stopped: $detail",
+                        cachedApks = refreshCached()
+                    )
+                }
             }
         }
     }

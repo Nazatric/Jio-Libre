@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
@@ -23,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
@@ -34,6 +34,7 @@ fun ConsoleScreen(
     modifier: Modifier = Modifier
 ) {
     var command by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     fun submit() {
         if (command.isNotBlank()) {
@@ -65,15 +66,27 @@ fun ConsoleScreen(
                     keyboardActions = KeyboardActions(onSend = { submit() }),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionRow {
                     Button(onClick = { submit() }, enabled = state.adbConnected) {
                         Text("Run")
                     }
-                    OutlinedButton(onClick = { viewModel.captureScreenshot() }, enabled = state.adbConnected) {
+                    OutlinedButton(
+                        onClick = { viewModel.captureScreenshot() },
+                        enabled = state.adbConnected
+                    ) {
                         Text("Screenshot")
                     }
-                    OutlinedButton(onClick = { viewModel.clearConsole() }) {
+                    OutlinedButton(
+                        onClick = { viewModel.clearConsole() },
+                        enabled = state.console.isNotBlank()
+                    ) {
                         Text("Clear")
+                    }
+                    OutlinedButton(
+                        onClick = { copyText(context, state.console) },
+                        enabled = state.console.isNotBlank()
+                    ) {
+                        Text("Copy output")
                     }
                 }
                 if (!state.adbConnected) {
@@ -99,16 +112,17 @@ fun ConsoleScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
-                "getprop ro.product.model",
-                "getprop ro.build.version.release",
-                "pm list packages | grep jio",
-                "dumpsys package com.klevico.monet | head -n 20",
-                "settings get secure enabled_notification_listeners",
-                "df -h /data"
-            ).forEach { quick ->
+                "Model" to "getprop ro.product.model",
+                "Android" to "getprop ro.build.version.release",
+                "Jio packages" to "pm list packages | grep jio",
+                "Monet info" to "dumpsys package com.klevico.monet | head -n 20",
+                "Listeners" to "settings get secure enabled_notification_listeners",
+                "Storage" to "df -h /data"
+            ).forEach { (label, quick) ->
                 AssistChip(
                     onClick = { viewModel.runConsole(quick) },
-                    label = { Text(quick) }
+                    enabled = state.adbConnected,
+                    label = { Text(label) }
                 )
             }
         }

@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.jioenhance.mobile.data.StbModel
 import com.jioenhance.mobile.data.UnlockSnapshot
@@ -34,6 +35,7 @@ fun UnlockScreen(
     viewModel: MainViewModel,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     ScreenContainer(modifier = modifier) {
         Text(
             text = "TR-069 unlock",
@@ -67,7 +69,7 @@ fun UnlockScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            text = "TLS chain: ${state.model.chain.label}",
+            text = "TLS chain: ${unlock.chain?.label ?: state.model.chain.label}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -109,13 +111,22 @@ fun UnlockScreen(
                 StepMarker(
                     number = 1,
                     title = "TLS listeners",
-                    detail = "8443, 9443 and 7443 bound on this phone",
+                    detail = if (unlock.ports.isEmpty()) {
+                        "8443, 9443 and 7443 will be bound on this phone"
+                    } else {
+                        "${unlock.ports.joinToString(", ")} bound on this phone"
+                    },
                     state = stageState(unlock, 1)
                 )
                 StepMarker(
                     number = 2,
-                    title = "Chain accepted",
-                    detail = "The STB trusts ${unlock.chain?.label ?: state.model.chain.label}",
+                    title = "TLS handshake",
+                    detail = if (unlock.stage >= UnlockSnapshot.STAGE_TLS) {
+                        "The STB accepted ${unlock.chain?.label ?: state.model.chain.label}"
+                    } else {
+                        "Waiting for the STB to trust " +
+                            (unlock.chain?.label ?: state.model.chain.label)
+                    },
                     state = stageState(unlock, 2)
                 )
                 StepMarker(
@@ -137,7 +148,7 @@ fun UnlockScreen(
                     state = stageState(unlock, 5)
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionRow {
                     Button(
                         onClick = { viewModel.startUnlock() },
                         enabled = !unlock.running
@@ -146,10 +157,30 @@ fun UnlockScreen(
                         Text("Start", modifier = Modifier.padding(start = 6.dp))
                     }
                     OutlinedButton(
+                        onClick = { viewModel.restartUnlock() }
+                    ) {
+                        Text("Restart")
+                    }
+                    OutlinedButton(
                         onClick = { viewModel.stopUnlock() },
                         enabled = unlock.running
                     ) {
                         Text("Stop")
+                    }
+                }
+                if (unlock.tlsRejections > 0 && !unlock.adbOpen) {
+                    Text(
+                        text = "The TV rejected this certificate chain. Restart with the other " +
+                            "chain; the app also swaps automatically after two rejections.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    ActionRow {
+                        OutlinedButton(
+                            onClick = { viewModel.restartUnlock(state.model.alternateChain) }
+                        ) {
+                            Text("Use ${state.model.alternateChain.label}")
+                        }
                     }
                 }
             }
@@ -200,12 +231,15 @@ fun UnlockScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ActionRow {
             OutlinedButton(onClick = { viewModel.testAdbPort() }) {
                 Text("Test ADB port")
             }
             OutlinedButton(onClick = { viewModel.connectAdb() }, enabled = !state.busy) {
                 Text("Connect ADB")
+            }
+            OutlinedButton(onClick = { copyText(context, unlock.logs.joinToString("\n")) }) {
+                Text("Copy log")
             }
         }
 

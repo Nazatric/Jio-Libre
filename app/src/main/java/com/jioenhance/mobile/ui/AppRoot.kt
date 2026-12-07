@@ -36,9 +36,9 @@ import com.jioenhance.mobile.data.SetupBus
 import com.jioenhance.mobile.data.UnlockBus
 
 private enum class Dest(val label: String, val title: String, val icon: ImageVector) {
-    HOME("Home", "JioEnhance", Icons.Outlined.Home),
+    HOME("Home", "Jio Libre", Icons.Outlined.Home),
     UNLOCK("Unlock", "ADB unlock", Icons.Outlined.Lock),
-    SETUP("Setup", "Setup suite", Icons.Outlined.Build),
+    SETUP("Suite", "Setup suite", Icons.Outlined.Build),
     APPS("Apps", "Apps", Icons.Outlined.ShoppingCart),
     CONSOLE("Console", "Console", Icons.Outlined.List)
 }
@@ -66,7 +66,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
         "WIZARD" -> "Guided setup"
         "REMOTE" -> "Remote"
         "SETTINGS" -> "Settings"
-        else -> activeDest?.title ?: "JioEnhance"
+        else -> activeDest?.title ?: "Jio Libre"
     }
 
     BackHandler(enabled = route != Dest.HOME.name) {

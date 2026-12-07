@@ -18,17 +18,37 @@ enum class StbModel(
     val primaryRoot: String,
     val detail: String
 ) {
-    JMSD200A("JMSD200A", StbFamily.JMS, TlsChain.RILROOTCA, "Device.JSTB.", "JioOS 1.x / Amlogic S905X2 / 12V DC"),
+    /**
+     * JMSD200A exists in both a JioOS 1.x and a JioOS 2.0 revision. The universal
+     * unlock starts with the eMudhra chain and the JioSTB tree, then retries the
+     * RILROOTCA chain and the JSTB tree automatically. That is the same order the
+     * upstream "universal auto-select" uses.
+     */
+    JMSD200A(
+        "JMSD200A",
+        StbFamily.JHS,
+        TlsChain.EMUDHRA,
+        "Device.JioSTB.",
+        "JioOS 1.x or 2.0 / Amlogic / the app tries both certificate chains"
+    ),
     JMSB200A("JMSB200A", StbFamily.JMS, TlsChain.RILROOTCA, "Device.JSTB.", "JioOS 1.x / RILROOTCA"),
     JMSC200A("JMSC200A", StbFamily.JMS, TlsChain.RILROOTCA, "Device.JSTB.", "JioOS 1.x / RILROOTCA"),
-    JHSD200("JHSD200", StbFamily.JHS, TlsChain.EMUDHRA, "Device.JioSTB.", "JioOS 2.0 / preserve tr069 for ADB persistence"),
+    JHSD200("JHSD200", StbFamily.JHS, TlsChain.EMUDHRA, "Device.JioSTB.", "JioOS 2.0 / eMudhra chain"),
     JHSC200("JHSC200", StbFamily.JHS, TlsChain.EMUDHRA, "Device.JioSTB.", "JioOS 2.0 / eMudhra chain");
 
     val alternateRoot: String
         get() = if (primaryRoot == "Device.JSTB.") "Device.JioSTB." else "Device.JSTB."
 
+    val alternateChain: TlsChain
+        get() = if (chain == TlsChain.EMUDHRA) TlsChain.RILROOTCA else TlsChain.EMUDHRA
+
+    /**
+     * On JHS and on the JioOS 2.0 JMSD200A the TR-069 client is what reopens
+     * ADB after a cold boot. Keeping it is the safer default; the Suite switch
+     * explains the privacy trade-off.
+     */
     val preserveTr069ByDefault: Boolean
-        get() = family == StbFamily.JHS
+        get() = this == JMSD200A || family == StbFamily.JHS
 
     companion object {
         val default: StbModel = JMSD200A

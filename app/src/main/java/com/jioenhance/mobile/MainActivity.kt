@@ -10,7 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.jioenhance.mobile.ui.AppRoot
-import com.jioenhance.mobile.ui.theme.JioEnhanceTheme
+import com.jioenhance.mobile.ui.theme.JioLibreTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            JioEnhanceTheme {
+            JioLibreTheme {
                 AppRoot()
             }
         }

@@ -69,8 +69,10 @@ object WifiIpResolver {
     }
 
     private fun score(name: String): Int = when {
+        // The STB joins the phone hotspot, so the soft-AP address is the one
+        // the NextDNS rewrite must point at even when Wi-Fi is also connected.
+        name.startsWith("ap") -> 5
         name.startsWith("wlan") -> 4
-        name.startsWith("ap") -> 3
         name.startsWith("eth") -> 2
         else -> 1
     }

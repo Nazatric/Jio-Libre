@@ -88,7 +88,7 @@ class StbAssetRepository(
 
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "JioEnhance/1.0")
+            .header("User-Agent", "JioLibre/1.1")
             .get()
             .build()
 

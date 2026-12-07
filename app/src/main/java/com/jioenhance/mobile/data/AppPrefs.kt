@@ -42,6 +42,42 @@ class AppPrefs(context: Context) {
         )
         set(value) = prefs.edit().putBoolean("preserve_tr069", value).apply()
 
+    var installMonet: Boolean
+        get() = prefs.getBoolean("install_monet", true)
+        set(value) = prefs.edit().putBoolean("install_monet", value).apply()
+
+    var zeroAccessibility: Boolean
+        get() = prefs.getBoolean("zero_accessibility", true)
+        set(value) = prefs.edit().putBoolean("zero_accessibility", value).apply()
+
+    var installVoice: Boolean
+        get() = prefs.getBoolean("install_voice", true)
+        set(value) = prefs.edit().putBoolean("install_voice", value).apply()
+
+    var installRemote: Boolean
+        get() = prefs.getBoolean("install_remote", true)
+        set(value) = prefs.edit().putBoolean("install_remote", value).apply()
+
+    var installCast: Boolean
+        get() = prefs.getBoolean("install_cast", true)
+        set(value) = prefs.edit().putBoolean("install_cast", value).apply()
+
+    var adGuardDns: Boolean
+        get() = prefs.getBoolean("adguard_dns", false)
+        set(value) = prefs.edit().putBoolean("adguard_dns", value).apply()
+
+    var installEssentialApps: Boolean
+        get() = prefs.getBoolean("install_essential_apps", true)
+        set(value) = prefs.edit().putBoolean("install_essential_apps", value).apply()
+
+    var uiSpeed: Boolean
+        get() = prefs.getBoolean("ui_speed", true)
+        set(value) = prefs.edit().putBoolean("ui_speed", value).apply()
+
+    var networkTweaks: Boolean
+        get() = prefs.getBoolean("network_tweaks", true)
+        set(value) = prefs.edit().putBoolean("network_tweaks", value).apply()
+
     var lastScreenshotPath: String
         get() = prefs.getString("last_screenshot", "") ?: ""
         set(value) = prefs.edit().putString("last_screenshot", value).apply()
