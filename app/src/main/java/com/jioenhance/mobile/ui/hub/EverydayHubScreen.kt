@@ -26,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -213,18 +215,42 @@ fun EverydayHubScreen(modifier: Modifier = Modifier) {
                         Text("Mute")
                     }
                     FilledTonalButton(
-                        onClick = { viewModel.startKeyRepeat(EverydayHubViewModel.KEYCODE_VOLUME_DOWN, "Volume down") },
-                        onLongPress = { viewModel.stopKeyRepeat() },
-                        modifier = Modifier.weight(1f),
+                        onClick = {},
+                        modifier = Modifier
+                            .weight(1f)
+                            .pointerInput(EverydayHubViewModel.KEYCODE_VOLUME_DOWN) {
+                                detectTapGestures(
+                                    onPress = {
+                                        viewModel.beginKeyHold(
+                                            EverydayHubViewModel.KEYCODE_VOLUME_DOWN,
+                                            "Volume down",
+                                        )
+                                        tryAwaitRelease()
+                                        viewModel.endKeyHold()
+                                    },
+                                )
+                            },
                     ) {
                         Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("Down")
                     }
                     FilledTonalButton(
-                        onClick = { viewModel.startKeyRepeat(EverydayHubViewModel.KEYCODE_VOLUME_UP, "Volume up") },
-                        onLongPress = { viewModel.stopKeyRepeat() },
-                        modifier = Modifier.weight(1f),
+                        onClick = {},
+                        modifier = Modifier
+                            .weight(1f)
+                            .pointerInput(EverydayHubViewModel.KEYCODE_VOLUME_UP) {
+                                detectTapGestures(
+                                    onPress = {
+                                        viewModel.beginKeyHold(
+                                            EverydayHubViewModel.KEYCODE_VOLUME_UP,
+                                            "Volume up",
+                                        )
+                                        tryAwaitRelease()
+                                        viewModel.endKeyHold()
+                                    },
+                                )
+                            },
                     ) {
                         Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
                         Spacer(Modifier.width(4.dp))

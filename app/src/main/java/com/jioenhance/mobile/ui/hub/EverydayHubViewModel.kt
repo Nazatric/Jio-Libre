@@ -13,9 +13,11 @@ import com.jioenhance.mobile.data.StbAssetRepository
 import com.jioenhance.mobile.data.models.StbAssetId
 import com.jioenhance.mobile.data.models.VoiceCommandCatalog
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -58,32 +60,6 @@ class EverydayHubViewModel(
 
     private var holdJob: Job? = null
 
-    companion object {
-        const val KEYCODE_HOME = 3
-        const val KEYCODE_BACK = 4
-        const val KEYCODE_UP = 19
-        const val KEYCODE_DOWN = 20
-        const val KEYCODE_LEFT = 21
-        const val KEYCODE_RIGHT = 22
-        const val KEYCODE_CENTER = 23
-        const val KEYCODE_VOLUME_UP = 24
-        const val KEYCODE_VOLUME_DOWN = 25
-        const val KEYCODE_VOLUME_MUTE = 164
-        const val KEYCODE_PLAY = 126
-        const val KEYCODE_PAUSE = 127
-        const val KEYCODE_STOP = 86
-        const val KEYCODE_NEXT = 85
-        const val KEYCODE_PREVIOUS = 88
-        const val KEYCODE_REWIND = 89
-        const val KEYCODE_FAST_FORWARD = 90
-        const val KEYCODE_APP_SWITCH = 187
-        const val KEYCODE_SETTINGS = 176
-        const val KEYCODE_POWER = 26
-        const val KEYCODE_SEARCH = 84
-
-        const val SCREENSHOT_REMOTE_PATH = "/data/local/tmp/jioenhance_screen.png"
-    }
-
     val voiceCommands = VoiceCommandCatalog.COMMANDS
 
     // ------------------------------------------------------------------ remote
@@ -101,23 +77,36 @@ class EverydayHubViewModel(
         }
     }
 
-    /** Starts repeating the key while the button is held (volume ramping). */
-    fun startKeyRepeat(keyCode: Int, label: String) {
-        stopKeyRepeat()
+    /**
+     * Starts a held key. A single event is sent straight away so that a normal tap behaves like
+     * a press of the physical remote; the key is then repeated while the button stays pressed.
+     */
+    fun beginKeyHold(keyCode: Int, label: String) {
+        endKeyHold()
         holdJob = viewModelScope.launch {
-            sendKey(keyCode, label)
-            while (true) {
-                kotlinx.coroutines.delay(120)
+            val first = container.adbConnectionManager.shell("input keyevent $keyCode")
+            appendRemoteLog(
+                if (first.isSuccess) {
+                    "Sent $label (keyevent $keyCode)."
+                } else {
+                    "Could not send $label: ${first.exceptionOrNull()?.message ?: "the device refused the command"}"
+                }
+            )
+            // Give the user a moment before the key starts repeating.
+            delay(HOLD_REPEAT_DELAY_MS)
+            while (isActive) {
                 val result = container.adbConnectionManager.shell("input keyevent $keyCode")
                 if (result.isFailure) {
                     appendRemoteLog("Held $label stopped: the connection dropped.")
                     break
                 }
+                delay(HOLD_REPEAT_INTERVAL_MS)
             }
         }
     }
 
-    fun stopKeyRepeat() {
+    /** Stops the repetition that was started by [beginKeyHold]. */
+    fun endKeyHold() {
         holdJob?.cancel()
         holdJob = null
     }
@@ -310,6 +299,36 @@ class EverydayHubViewModel(
     }
 
     companion object {
+        const val KEYCODE_HOME = 3
+        const val KEYCODE_BACK = 4
+        const val KEYCODE_UP = 19
+        const val KEYCODE_DOWN = 20
+        const val KEYCODE_LEFT = 21
+        const val KEYCODE_RIGHT = 22
+        const val KEYCODE_CENTER = 23
+        const val KEYCODE_VOLUME_UP = 24
+        const val KEYCODE_VOLUME_DOWN = 25
+        const val KEYCODE_VOLUME_MUTE = 164
+        const val KEYCODE_PLAY = 126
+        const val KEYCODE_PAUSE = 127
+        const val KEYCODE_STOP = 86
+        const val KEYCODE_NEXT = 85
+        const val KEYCODE_PREVIOUS = 88
+        const val KEYCODE_REWIND = 89
+        const val KEYCODE_FAST_FORWARD = 90
+        const val KEYCODE_APP_SWITCH = 187
+        const val KEYCODE_SETTINGS = 176
+        const val KEYCODE_POWER = 26
+        const val KEYCODE_SEARCH = 84
+
+        const val SCREENSHOT_REMOTE_PATH = "/data/local/tmp/jioenhance_screen.png"
+
+        /** How long a key must be held before it starts repeating. */
+        const val HOLD_REPEAT_DELAY_MS = 400L
+
+        /** The delay between two repeated key events. */
+        const val HOLD_REPEAT_INTERVAL_MS = 120L
+
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EverydayHubViewModel(
