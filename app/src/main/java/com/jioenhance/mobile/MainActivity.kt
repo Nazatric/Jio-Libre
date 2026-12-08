@@ -33,8 +33,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.jioenhance.mobile.ui.LocalAppContainer
-import com.jioenhance.mobile.ui.guide.GuideScreen
 import com.jioenhance.mobile.ui.home.HomeScreen
+import com.jioenhance.mobile.ui.setup.SetupWizardScreen
 import com.jioenhance.mobile.ui.hub.EverydayHubScreen
 import com.jioenhance.mobile.ui.theme.JioEnhanceTheme
 import com.jioenhance.mobile.ui.upgrade.UpgradeScreen
@@ -132,8 +132,10 @@ fun JioEnhanceAppRoot() {
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "tab-guide",
                 ) {
-                    GuideScreen(
+                    SetupWizardScreen(
                         onFinished = { navController.navigate(AppDestination.UPGRADE.route) },
+                        onOpenUpgrade = { navController.navigate(AppDestination.UPGRADE.route) },
+                        onOpenHub = { navController.navigate(AppDestination.HUB.route) },
                     )
                 }
             }

@@ -80,6 +80,8 @@ sealed interface CwmpServerEvent {
         val serialNumber: String,
         val parameterCount: Int,
         val rawBytes: Int,
+        /** The address the box used, which is the box's address on the local network. */
+        val peerHost: String = "",
     ) : CwmpServerEvent
 
     data class InformResponseSent(val deviceId: String, val cwmpId: String) : CwmpServerEvent
@@ -96,6 +98,11 @@ sealed interface CwmpServerEvent {
 
     /** The TCP probe of the wireless-ADB port on the device finished. */
     data class AdbPortProbe(val host: String, val port: Int, val open: Boolean) : CwmpServerEvent
+
+    /**
+     * The phone's own DNS responder was started or stopped.
+     */
+    data class LocalDnsResponderState(val running: Boolean, val note: String) : CwmpServerEvent
 
     /** The provisioning sequence ran to completion. */
     data class SequenceCompleted(
@@ -458,6 +465,7 @@ class Tr069CwmpServer(
             200 -> "OK"
             204 -> "No Content"
             400 -> "Bad Request"
+            403 -> "Forbidden"
             404 -> "Not Found"
             500 -> "Internal Server Error"
             else -> "OK"
@@ -603,6 +611,7 @@ class Tr069CwmpServer(
                 serialNumber = serialNumber,
                 parameterCount = parameterCount,
                 rawBytes = informXml.length,
+                peerHost = session.peerHost,
             )
         )
 
