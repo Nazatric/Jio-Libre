@@ -405,8 +405,11 @@ private fun ConnectTvPage(state: SetupUiState) {
             )
         }
         val settingsRoute = "Open Settings. If the Settings icon does nothing, the Jio login " +
-            "is in the way: open MyMusic → Settings → Eject USB → Internal storage → Apps → " +
-            "Settings."
+            "is in the way. Try, in this order: hold the Settings icon down and choose " +
+            "Native settings; or open Settings → General → About → Details and press OK ten " +
+            "times until Android Settings appears. The last way in is MyMusic → Settings → " +
+            "Eject USB → Internal storage → Apps → Settings, and that one needs an empty USB " +
+            "stick plugged into the box."
         val connectSteps = listOf(
             TvStep("Press HOME on the remote."),
             TvStep(settingsRoute),
@@ -416,7 +419,8 @@ private fun ConnectTvPage(state: SetupUiState) {
         val connectNote = "You do not need the voice button and you do not need a Jio account: " +
             "the voice only works with an account, and the setup does not use it. You also do " +
             "not need the developer options of the box — the setup opens the debugging port " +
-            "from the network side."
+            "from the network side. Nothing has to be plugged into the box at all: no USB " +
+            "stick and no USB cable."
         TvInstructionCard(
             steps = connectSteps,
             note = connectNote,
@@ -463,7 +467,9 @@ private fun ReachPhonePage(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = "Let the phone answer", style = MaterialTheme.typography.titleSmall)
                     val explanation = "The phone is the hotspot, so it is also the name server " +
-                        "for the box. If Android lets the app answer DNS, nothing else is needed."
+                        "for the box. If Android lets the app answer DNS, nothing else is " +
+                        "needed: leave the box on Automatic and there is nothing to type on " +
+                        "the television."
                     Text(
                         text = explanation,
                         style = MaterialTheme.typography.bodyMedium,
@@ -671,7 +677,9 @@ private fun ReachPhonePage(
                 TvStep("The box reconnects on its own."),
             )
             val staticNote = "Some Jio boxes hide the IP settings. The app tells you what to " +
-                "press in the troubleshooting notes at the end of the setup."
+                "press in the troubleshooting notes at the end of the setup. You only have to " +
+                "type these numbers when the phone cannot answer the name lookup itself; if it " +
+                "can, leave the box on Automatic and nothing has to be typed at all."
             TvInstructionCard(
                 steps = staticSteps,
                 note = staticNote,
@@ -819,7 +827,9 @@ private fun AllowPage(
             TvStep(noPrompt),
         )
         val allowNote = "The debugging port is switched on from the network side, so the " +
-            "developer options of the box stay hidden."
+            "developer options of the box stay hidden. 'USB debugging' is the name Android " +
+            "gives the debugging service; on this box it runs over Wi-Fi, so no cable and no " +
+            "USB stick are involved."
         TvInstructionCard(
             steps = allowSteps,
             note = allowNote,
@@ -969,8 +979,11 @@ private fun TroubleshootingCard() {
             "five seconds, plug it back in."
         val closedPort = "The port opens when the box starts again with the new setting. Give " +
             "it a second power cycle."
-        val noSettings = "The Jio login sits in front of it. Use MyMusic → Settings → Eject " +
-            "USB → Internal storage → Apps → Settings."
+        val noSettings = "The Jio login sits in front of it. First try holding the Settings " +
+            "icon down and choosing Native settings. If that is not there, open Settings → " +
+            "General → About → Details and press OK ten times until Android Settings appears. " +
+            "The last way in is MyMusic → Settings → Eject USB → Internal storage → Apps → " +
+            "Settings, and that one needs an empty USB stick in the box."
         val voiceLogin = "That is the Jio assistant and it wants an account. The setup does not " +
             "use it."
         val cable = "Pull the cable out for the setup so the box cannot reach the real server " +

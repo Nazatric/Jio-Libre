@@ -137,12 +137,23 @@ app offers two ways to answer that question:
 
 * *The phone answers it.* The app runs a small DNS responder on the hotspot address that answers
   the provisioning name with the phone's own address and passes everything else on. Nothing else
-  has to be changed on the television. Android usually keeps the DNS port of the hotspot address
+  has to be changed on the television: leave the box on *Automatic*, because the hotspot hands
+  out this phone as the name server. Android usually keeps the DNS port of the hotspot address
   for itself, and when it does the app says so plainly and moves on to the second way.
 * *A rewrite service answers it.* With one NextDNS rule the provisioning name is answered with
   the address of this phone, and the app checks that rule before the television is touched. The
   box then needs a name server of its own, so the app shows the exact numbers to type into
   `IP settings → Static`.
+
+**No USB stick is needed for either of those.** The prompt on the box says *Allow USB debugging?*
+because that is the name Android gives the debugging service; it runs over Wi-Fi here, and the
+phone opens the port from the network side. A stick is only ever needed for one thing: reaching
+the *hidden* stock Android settings on a box that does not show them, which is what the second
+route above requires when the box has to be given a static address. Even then the app lists the
+routes that do not need one first — hold the `Settings` icon down for *Native settings*, or
+`Settings → General → About → Details` and press OK ten times. The `MyMusic → Settings → Eject
+USB → Internal storage → Apps → Settings` route is the last one, and it does need an empty stick
+in the box.
 
 **3. The box calls the phone.** The box only contacts the provisioning server while it starts, so
 a cold power cycle (unplug from the wall, wait five seconds, plug back in) is part of the flow.
