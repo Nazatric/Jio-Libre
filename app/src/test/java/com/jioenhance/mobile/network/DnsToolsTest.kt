@@ -19,12 +19,15 @@ class DnsToolsTest {
         assertEquals(0x00, bytes[3].toInt() and 0xFF)
         assertEquals(0x00, bytes[4].toInt() and 0xFF)
         assertEquals(0x01, bytes[5].toInt() and 0xFF)
-        // The name is written label by label and closed with a zero byte.
-        assertEquals("acs.oss.jio.com".length + 5, bytes.size - 12)
+        // The name is written label by label, closed with a zero byte, and followed by the
+        // type and the class.
+        val labels = "acs.oss.jio.com".split(".")
+        assertEquals(labels.sumOf { it.length + 1 } + 1 + 4, bytes.size - 12)
         assertEquals(3, bytes[12].toInt())
         assertEquals("acs".toByteArray(Charsets.UTF_8)[0], bytes[13])
-        assertEquals(0x00, bytes[bytes.size - 5].toInt() and 0xFF) // QTYPE high byte
-        assertEquals(0x01, bytes[bytes.size - 4].toInt() and 0xFF) // QTYPE low byte (A)
+        assertEquals(0x00, bytes[bytes.size - 5].toInt() and 0xFF) // the name ends here
+        assertEquals(0x00, bytes[bytes.size - 4].toInt() and 0xFF) // QTYPE high byte
+        assertEquals(0x01, bytes[bytes.size - 3].toInt() and 0xFF) // QTYPE low byte (A)
         assertEquals(0x01, bytes[bytes.size - 1].toInt() and 0xFF) // QCLASS (IN)
     }
 
@@ -37,7 +40,7 @@ class DnsToolsTest {
     fun `reads the address out of an answer`() {
         val response = buildResponse(
             transactionId = 0x1234,
-            address = byteArrayOf(192, 168, 43, 1),
+            address = byteArrayOf(192.toByte(), 168.toByte(), 43.toByte(), 1.toByte()),
         )
         val addresses = DnsTools.parseAnswers(response, response.size)
         assertEquals(listOf("192.168.43.1"), addresses)
@@ -47,7 +50,7 @@ class DnsToolsTest {
     fun `ignores a response that carries a failure code`() {
         val response = buildResponse(
             transactionId = 0x1234,
-            address = byteArrayOf(192, 168, 43, 1),
+            address = byteArrayOf(192.toByte(), 168.toByte(), 43.toByte(), 1.toByte()),
             responseCode = 3,
         )
         assertTrue(DnsTools.parseAnswers(response, response.size).isEmpty())
@@ -55,7 +58,10 @@ class DnsToolsTest {
 
     @Test
     fun `ignores a truncated response`() {
-        val response = buildResponse(transactionId = 0x1234, address = byteArrayOf(10, 0, 0, 1))
+        val response = buildResponse(
+            transactionId = 0x1234,
+            address = byteArrayOf(10.toByte(), 0.toByte(), 0.toByte(), 1.toByte()),
+        )
         assertTrue(DnsTools.parseAnswers(response, 6).isEmpty())
     }
 

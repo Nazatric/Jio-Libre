@@ -614,6 +614,11 @@ class Tr069CwmpServer(
         session.queue.clear()
         session.usbType = "xsd:boolean"
         session.fotaType = "xsd:boolean"
+        // The types belong to the device that just introduced itself, so the ones from an earlier
+        // box are dropped. Without this a second device would be asked for a parameter it never
+        // mentioned.
+        session.downgradeType = null
+        session.downgradeDateType = null
         session.usbDebuggingApplied = false
         session.fotaDisableApplied = false
         session.lastRpc = null

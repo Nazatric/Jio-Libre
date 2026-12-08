@@ -24,8 +24,20 @@ data class HotspotStatus(
     val suggestedBoxAddress: String
         get() {
             val address = ipv4 ?: return ""
+            val prefix = prefixLength ?: 24
+            val gateway = gatewayIpv4.orEmpty()
             val octets = WifiIpResolver.parseIpv4Octets(address) ?: return ""
-            return "${octets[0]}.${octets[1]}.${octets[2]}.50"
+            // `.50` is the first choice because it is easy to read on a television remote. The
+            // phone may already own that address, and on a small network it may not even be
+            // inside it, so the next free address is asked for when the simple answer will not do.
+            for (host in 50..59) {
+                val candidate = "${octets[0]}.${octets[1]}.${octets[2]}.$host"
+                if (!WifiIpResolver.isSameSubnet(candidate, address, prefix)) continue
+                if (candidate == address || candidate == gateway) continue
+                return candidate
+            }
+            val free = WifiIpResolver.suggestNonCollidingStbIp(address, gateway, prefix)
+            return if (free.isNotBlank() && free != address) free else ""
         }
 }
 
