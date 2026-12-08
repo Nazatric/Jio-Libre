@@ -87,16 +87,20 @@ a fake public key.
 1. installs the compile SDK (`platforms;android-37.1`, falling back to `platforms;android-37`),
 2. validates the pinned hashes of the 18 upstream assets,
 3. checks that every Compose icon usage has a matching import,
-4. runs the unit tests and reports every failure as an annotation,
-5. builds the debug and release APKs,
-6. uploads both APKs, the test report and the build log as artifacts,
-7. signs the release APK when the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
+4. checks that no file imports the same simple name twice, which the compiler rejects,
+5. checks that every Kotlin file has balanced brackets, which catches a broken paste early,
+6. runs the unit tests and reports every failure as an annotation,
+7. builds the debug and release APKs,
+8. uploads both APKs, the test report and the build log as artifacts,
+9. signs the release APK when the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
    `KEY_ALIAS` and `KEY_PASSWORD` are configured.
 
 `scripts/verify_upstream_assets.py` downloads the upstream assets and checks them against the
-pinned SHA-256 digests and sizes; `scripts/emit_gradle_annotations.py` and
-`scripts/emit_test_report_annotations.py` turn a Gradle log and the JUnit XML reports into GitHub
-annotations so a failure can be diagnosed without downloading the log.
+pinned SHA-256 digests and sizes; `scripts/check_import_clashes.py` and
+`scripts/check_kotlin_balance.py` are the two static checks described above;
+`scripts/emit_gradle_annotations.py` and `scripts/emit_test_report_annotations.py` turn a Gradle
+log and the JUnit XML reports into GitHub annotations so a failure can be diagnosed without
+downloading the log.
 
 ---
 
@@ -144,7 +148,8 @@ app offers two ways to answer that question:
 a cold power cycle (unplug from the wall, wait five seconds, plug back in) is part of the flow.
 The phone answers the real TR-069 exchange — `Inform` → `InformResponse` with a session cookie →
 `GetParameterValues(Device.JioSTB.)` → `SetParameterValues` for USB debugging → a second
-`SetParameterValues` for the firmware updates → `204 No Content` — and then probes port 5555.
+`SetParameterValues` for the firmware updates →, when the box itself reported those parameters,
+the downgrade permission and its validity date → `204 No Content` — and then probes port 5555.
 The address of the box is taken from the call itself, so it never has to be typed in.
 
 **The Jio account is not needed.** The voice button asks for a phone number because it is the
