@@ -42,13 +42,12 @@ class LocalDnsResponder(
         if (running.get()) return null
         val target = runCatching { InetAddress.getByName(rewriteTarget) }.getOrNull()
             ?: return "The phone's hotspot address ($rewriteTarget) is not a usable IP address."
-        if (!target.is4ByteAddress) {
+        if (target !is java.net.Inet4Address) {
             return "The phone's hotspot address ($rewriteTarget) is not an IPv4 address."
         }
 
         val bound = try {
             DatagramSocket().apply {
-                reuseAddress = true
                 bind(java.net.InetSocketAddress(InetAddress.getByName(bindAddress), DNS_PORT))
                 soTimeout = 1_000
             }
@@ -160,7 +159,7 @@ class LocalDnsResponder(
      * Builds the answer for a rewritten name.
      */
     private fun buildAnswer(query: ByteArray, target: InetAddress): ByteArray {
-        val questionLength = question.size - 12
+        val questionLength = query.size - 12
         val answer = ByteArray(12 + questionLength + 16)
         // The transaction id and the question are copied over unchanged.
         System.arraycopy(query, 0, answer, 0, 12 + questionLength)

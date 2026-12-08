@@ -212,7 +212,7 @@ fun HotspotScene(
     val pulse by transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
-        animation = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
         label = "hotspot-pulse",
     )
     val primaryColour = MaterialTheme.colorScheme.primary
@@ -278,7 +278,7 @@ fun CallScene(
     val travel by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animation = infiniteRepeatable(tween(1500)),
+        animationSpec = infiniteRepeatable(tween(1500)),
         label = "call-travel",
     )
     val outlineColour = MaterialTheme.colorScheme.outlineVariant
@@ -361,7 +361,7 @@ fun PowerCycleScene(modifier: Modifier = Modifier) {
     val pull by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animation = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
         label = "power-pull",
     )
 
@@ -419,7 +419,7 @@ fun AllowDialogScene(modifier: Modifier = Modifier) {
     val glow by transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
-        animation = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "allow-glow",
     )
 
@@ -503,7 +503,7 @@ fun DoneScene(modifier: Modifier = Modifier) {
     val scale by transition.animateFloat(
         initialValue = 0.92f,
         targetValue = 1.04f,
-        animation = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
         label = "done-scale",
     )
 
@@ -561,7 +561,7 @@ fun RemotePress(
     val alpha by transition.animateFloat(
         initialValue = 0.55f,
         targetValue = 1f,
-        animation = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
         label = "press-alpha",
     )
     Surface(

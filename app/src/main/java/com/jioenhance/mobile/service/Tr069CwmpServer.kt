@@ -54,6 +54,13 @@ data class CwmpServerConfig(
     val enableUsbDebugging: Boolean = true,
     /** Whether `Device.JioSTB.FOTA.Disable` is switched on. */
     val disableFota: Boolean = true,
+    /**
+     * Whether the downgrade permission is asked for as well.
+     *
+     * The request is only sent when the device itself reports the parameter, so a firmware that
+     * does not know it is never asked to change it.
+     */
+    val enableDowngrade: Boolean = true,
     /** Overrides the TCP probe; used by the unit tests. */
     val adbPortProbe: ((String, Int) -> Boolean)? = null,
 ) {
@@ -154,7 +161,12 @@ class Tr069CwmpServer(
         private const val SESSION_COOKIE_NAME = "session"
         private const val USB_DEBUGGING_PARAMETER = "Device.JioSTB.USB.USBDebugging"
         private const val FOTA_DISABLE_PARAMETER = "Device.JioSTB.FOTA.Disable"
+        private const val DOWNGRADE_ENABLE_PARAMETER = "Device.JioSTB.FOTA.DowngradeEnable"
+        private const val DOWNGRADE_VALIDITY_PARAMETER = "Device.JioSTB.FOTA.DowngradeValidityDate"
         private const val DEBUG_VALIDITY_DATE_PARAMETER = "Device.JioSTB.USB.DebugValidityDate"
+
+        /** How long the downgrade permission is asked for, exactly as the upstream asks for it. */
+        private const val DOWNGRADE_VALIDITY_VALUE = "2037-12-31T23:59:59.000Z"
 
         private val INT_TYPES = setOf(
             "xsd:int",
@@ -169,6 +181,8 @@ class Tr069CwmpServer(
         GET_USB("GetParameterValues"),
         SET_USB("SetParameterValues"),
         SET_FOTA("SetParameterValues"),
+        SET_DOWNGRADE("SetParameterValues"),
+        SET_DOWNGRADE_DATE("SetParameterValues"),
     }
 
     private class Session {
@@ -179,6 +193,9 @@ class Tr069CwmpServer(
         var peerHost: String = ""
         var usbType: String = "xsd:boolean"
         var fotaType: String = "xsd:boolean"
+        /** The types the device itself reported, `null` when the device does not know the parameter. */
+        var downgradeType: String? = null
+        var downgradeDateType: String? = null
         var usbDebuggingApplied: Boolean = false
         var fotaDisableApplied: Boolean = false
         var lastRpc: Rpc? = null
@@ -721,6 +738,28 @@ class Tr069CwmpServer(
                     ),
                 ),
             )
+            Rpc.SET_DOWNGRADE -> buildSetParameterValues(
+                session.namespace,
+                correlationId,
+                listOf(
+                    CwmpParameter(
+                        DOWNGRADE_ENABLE_PARAMETER,
+                        if (session.downgradeType.orEmpty() in INT_TYPES) "1" else "true",
+                        session.downgradeType ?: "xsd:boolean",
+                    ),
+                ),
+            )
+            Rpc.SET_DOWNGRADE_DATE -> buildSetParameterValues(
+                session.namespace,
+                correlationId,
+                listOf(
+                    CwmpParameter(
+                        DOWNGRADE_VALIDITY_PARAMETER,
+                        DOWNGRADE_VALIDITY_VALUE,
+                        session.downgradeDateType ?: "xsd:dateTime",
+                    ),
+                ),
+            )
         }
         onEvent(
             CwmpServerEvent.RpcSent(
@@ -741,6 +780,8 @@ class Tr069CwmpServer(
         Rpc.GET_USB -> "GetParameterValues(Device.JioSTB.)"
         Rpc.SET_USB -> "SetParameterValues($USB_DEBUGGING_PARAMETER=true)"
         Rpc.SET_FOTA -> "SetParameterValues($FOTA_DISABLE_PARAMETER=true)"
+        Rpc.SET_DOWNGRADE -> "SetParameterValues($DOWNGRADE_ENABLE_PARAMETER=true)"
+        Rpc.SET_DOWNGRADE_DATE -> "SetParameterValues($DOWNGRADE_VALIDITY_PARAMETER)"
     }
 
     private fun finishSequence(session: Session) {
@@ -785,7 +826,23 @@ class Tr069CwmpServer(
             when (name) {
                 USB_DEBUGGING_PARAMETER -> session.usbType = type
                 FOTA_DISABLE_PARAMETER -> session.fotaType = type
+                DOWNGRADE_ENABLE_PARAMETER -> session.downgradeType = type
+                DOWNGRADE_VALIDITY_PARAMETER -> session.downgradeDateType = type
                 DEBUG_VALIDITY_DATE_PARAMETER -> Unit
+            }
+        }
+
+        // The upstream queues the downgrade permission next to the firmware switch. It is only
+        // asked for when the device reported the parameter, so the value type is known and a
+        // device without the parameter is never troubled with it.
+        if (config.enableDowngrade) {
+            if (session.downgradeType != null && session.queue.none { it == Rpc.SET_DOWNGRADE }) {
+                session.queue.add(Rpc.SET_DOWNGRADE)
+            }
+            if (session.downgradeDateType != null &&
+                session.queue.none { it == Rpc.SET_DOWNGRADE_DATE }
+            ) {
+                session.queue.add(Rpc.SET_DOWNGRADE_DATE)
             }
         }
     }
@@ -809,6 +866,24 @@ class Tr069CwmpServer(
                         deviceId = session.deviceId,
                         name = FOTA_DISABLE_PARAMETER,
                         value = "true",
+                    ),
+                )
+            }
+            Rpc.SET_DOWNGRADE -> {
+                onEvent(
+                    CwmpServerEvent.ParameterApplied(
+                        deviceId = session.deviceId,
+                        name = DOWNGRADE_ENABLE_PARAMETER,
+                        value = "true",
+                    ),
+                )
+            }
+            Rpc.SET_DOWNGRADE_DATE -> {
+                onEvent(
+                    CwmpServerEvent.ParameterApplied(
+                        deviceId = session.deviceId,
+                        name = DOWNGRADE_VALIDITY_PARAMETER,
+                        value = DOWNGRADE_VALIDITY_VALUE,
                     ),
                 )
             }

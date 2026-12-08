@@ -271,8 +271,9 @@ private fun FirstRunCard(onStartGuide: () -> Unit) {
         }
         VerticalGap(10.dp)
         Text(
-            text = "The guide walks you through four short steps: Wi-Fi, NextDNS, the box's " +
-                "address, and one restart. Then the upgrade does the rest.",
+            text = "The setup walks you through six pages: the hotspot, the box joining it, " +
+                "the box finding this phone, one restart, one tick on the television, and you " +
+                "are done. Then the upgrade does the rest. A phone hotspot is enough.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -284,7 +285,7 @@ private fun FirstRunCard(onStartGuide: () -> Unit) {
             colors = ButtonDefaults.buttonColors(),
         ) {
             Text(
-                text = "Open the guide",
+                text = "Start the setup",
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
             )

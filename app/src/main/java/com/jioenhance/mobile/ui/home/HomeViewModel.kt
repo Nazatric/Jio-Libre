@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jioenhance.mobile.AppContainer
 import com.jioenhance.mobile.adb.AdbConnectionState
 import com.jioenhance.mobile.data.models.StbModel
+import com.jioenhance.mobile.network.HotspotNetwork
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +38,8 @@ data class HomeUiState(
     val warnings: List<String> = emptyList(),
     /** `true` when the guided upgrade has already been run on this phone. */
     val setupCompleted: Boolean = false,
+    /** `true` when the phone is the hotspot the box has to join. */
+    val hotspotActive: Boolean = false,
     val checking: Boolean = false,
 ) {
     val isConnected: Boolean get() = connectionState == AdbConnectionState.CONNECTED
@@ -54,7 +57,9 @@ data class HomeUiState(
             setupCompleted && isConnected -> "Everything is installed. Open the TV Hub to control it."
             setupCompleted -> "The upgrade ran before. Reconnect to keep using it."
             isConnected -> "The box is reachable. Follow the guide when you are ready."
-            else -> "Four short steps. About ten minutes."
+            hotspotActive ->
+                "Your phone is the hotspot. Six short steps, one page at a time."
+            else -> "Six short steps, one page at a time. A hotspot on the phone is enough."
         }
 }
 
@@ -109,6 +114,7 @@ class HomeViewModel(
             val detected = report.lanConfig?.phoneIpv4
             _uiState.value = _uiState.value.copy(
                 checking = false,
+                hotspotActive = HotspotNetwork.detect().isHotspot,
                 phoneIpv4 = detected,
                 phonePrefixLength = report.lanConfig?.prefixLength,
                 vpnActive = report.vpnActive,

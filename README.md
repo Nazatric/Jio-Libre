@@ -17,7 +17,7 @@ The app is organised as four tabs:
 | Tab | Purpose |
 | :--- | :--- |
 | **Home** | The status at a glance: whether the phone can reach the box, which model and firmware it runs, the phone's own LAN address, and any problem that would get in the way (a VPN, mobile data, a subnet mismatch). One obvious next step: open the guide, or go straight to the TV Hub once the upgrade has run. |
-| **Guide** | Four short steps that walk you from "nothing works" to "the box talks to this phone": put both devices on the same Wi-Fi, point `acs.oss.jio.com` at the phone with a NextDNS rewrite, give the box a static address, then power-cycle it. Every button performs a real action, and the last one starts the local CWMP server so the phone is already listening when the box boots. |
+| **Setup** | One page per step, in the order the steps have to happen, with an animation on every page and the exact presses the television needs. Six pages: turn the hotspot on, join the hotspot on the TV, make the box find this phone, restart the box, say yes to the debugging prompt, and you are done. Every button performs a real action and every page reports what really happened, not what the app hoped would happen. |
 | **Upgrade** | The ten-phase `stb-enhance` workflow as one button: pick a preset, optionally customise the apps, and press *Back up and upgrade*. A safety backup of your packages and settings is taken first, every phase is verified and reported live, and the run can be stopped at any time. |
 | **TV Hub** | A virtual remote (including press-and-hold volume ramping), text entry, APK sideloading from the phone, the voice-command cheat sheet, screenshots, an interactive ADB shell, quick system controls and backup restoration. |
 
@@ -112,10 +112,47 @@ app/src/main/java/com/jioenhance/mobile/
 │                  TLS identity provider, PEM handling, foreground services
 └── ui/            Compose Material 3 Expressive shell, shared components and the four tabs
     ├── home/      Status overview and the next step
-    ├── guide/     The four-step guided setup
+    ├── setup/     The page-by-page guided setup and its animations
     ├── upgrade/   Presets, customisation, live progress and results
     └── hub/       Remote, apps, voice and tools
 ```
+
+---
+
+## How the setup works with a phone hotspot
+
+The whole setup is designed around one phone and one hotspot. Nothing needs a laptop, a root
+phone or a second device.
+
+**1. The phone is the hotspot.** Android makes the phone the gateway *and* the name server for
+everything that joins it, so the box only has to be told to ask the phone. The app works out the
+hotspot address on its own (`192.168.43.1` on most phones) and shows it.
+
+**2. The box has to find the phone.** The box asks the internet where `acs.oss.jio.com` is. The
+app offers two ways to answer that question:
+
+* *The phone answers it.* The app runs a small DNS responder on the hotspot address that answers
+  the provisioning name with the phone's own address and passes everything else on. Nothing else
+  has to be changed on the television. Android usually keeps the DNS port of the hotspot address
+  for itself, and when it does the app says so plainly and moves on to the second way.
+* *A rewrite service answers it.* With one NextDNS rule the provisioning name is answered with
+  the address of this phone, and the app checks that rule before the television is touched. The
+  box then needs a name server of its own, so the app shows the exact numbers to type into
+  `IP settings → Static`.
+
+**3. The box calls the phone.** The box only contacts the provisioning server while it starts, so
+a cold power cycle (unplug from the wall, wait five seconds, plug back in) is part of the flow.
+The phone answers the real TR-069 exchange — `Inform` → `InformResponse` with a session cookie →
+`GetParameterValues(Device.JioSTB.)` → `SetParameterValues` for USB debugging → a second
+`SetParameterValues` for the firmware updates → `204 No Content` — and then probes port 5555.
+The address of the box is taken from the call itself, so it never has to be typed in.
+
+**The Jio account is not needed.** The voice button asks for a phone number because it is the
+Jio assistant. The provisioning exchange does not use it, so the setup never asks you to sign in.
+
+`Device.JioSTB.USB.DebugValidityDate` is deliberately **not** sent: firmware `25.1.9` answers
+that parameter with CWMP fault `9007`, and a single rejected parameter would take the whole
+task with it.
 
 ## Licence
 

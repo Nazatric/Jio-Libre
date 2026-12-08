@@ -2,6 +2,7 @@ package com.jioenhance.mobile.ui.setup
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -27,13 +28,13 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -48,6 +49,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +84,13 @@ fun SetupWizardScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refreshHotspot()
+    }
+
+    // The box has to call while it starts, so the listener is ready before the page is read.
+    LaunchedEffect(state.page) {
+        if (state.page == SetupPage.RESTART && !state.serverRunning) {
+            viewModel.startServer()
+        }
     }
 
     Column(
@@ -115,6 +126,7 @@ fun SetupWizardScreen(
                     SetupPage.CONNECT_TV -> ConnectTvPage(state = state)
 
                     SetupPage.REACH_PHONE -> ReachPhonePage(
+                        context = context,
                         state = state,
                         onTryLocalDns = viewModel::startLocalDns,
                         onStopLocalDns = viewModel::stopLocalDns,
@@ -289,7 +301,7 @@ private fun HotspotPage(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Router,
+                    imageVector = Icons.Rounded.Wifi,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
@@ -403,8 +415,10 @@ private fun ConnectTvPage(state: SetupUiState) {
                 TvStep("Tap Network & internet, then Wi-Fi."),
                 TvStep("Choose your phone's hotspot and type the hotspot password."),
             ),
-            note = "You do not need the voice button. It only works with a Jio account, and the " +
-                "setup does not need one.",
+            note = "You do not need the voice button and you do not need a Jio account: the " +
+                "voice only works with an account, and the setup does not use it. You also do " +
+                "not need the developer options of the box — the setup opens the debugging port " +
+                "from the network side.",
         )
     }
 }
@@ -415,6 +429,7 @@ private fun ConnectTvPage(state: SetupUiState) {
 
 @Composable
 private fun ReachPhonePage(
+    context: Context,
     state: SetupUiState,
     onTryLocalDns: () -> Unit,
     onStopLocalDns: () -> Unit,
@@ -437,7 +452,7 @@ private fun ReachPhonePage(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Dns,
+                    imageVector = Icons.Rounded.Settings,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
@@ -493,7 +508,7 @@ private fun ReachPhonePage(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Router,
+                        imageVector = Icons.Rounded.Wifi,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(22.dp),
@@ -539,6 +554,27 @@ private fun ReachPhonePage(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
+                )
+                VerticalGap(12.dp)
+                OutlinedButton(
+                    onClick = { openNextDnsAccount(context) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Get a free NextDNS profile")
+                }
+                VerticalGap(6.dp)
+                Text(
+                    text = "The profile ID is the six letters under Account in the NextDNS app. " +
+                        "The API key is under Account → API on my.nextdns.io.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 VerticalGap(12.dp)
                 Button(
@@ -604,15 +640,13 @@ private fun ReachPhonePage(
                 steps = listOf(
                     TvStep("Settings → Network & internet → Wi-Fi → your hotspot → IP settings."),
                     TvStep("Change IP settings from Automatic to Static."),
-                    TvStep(
-                        "Keep the address, the gateway and the network prefix, and put " +
-                            "${state.resolverPrimary} in DNS 1.",
-                    ),
-                    TvStep("Save. The box reconnects on its own."),
+                    TvStep("Type the numbers below, then save."),
+                    TvStep("The box reconnects on its own."),
                 ),
                 note = "Some Jio boxes hide the IP settings. The app tells you what to press in the " +
                     "troubleshooting notes at the end of the setup.",
             )
+            TvNumberCard(state = state)
         }
     }
 }
@@ -649,7 +683,7 @@ private fun RestartPage(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Router,
+                    imageVector = Icons.Rounded.Wifi,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
@@ -745,9 +779,13 @@ private fun AllowPage(
                 TvStep("The box asks: Allow USB debugging?"),
                 TvStep("Tick Always allow from this computer."),
                 TvStep("Press OK with the middle of the remote."),
-            ),
-            note = "If no box appears, the phone has to try again: the box opens the port when it " +
-                "starts.",
+                TvStep(
+                    "If nothing appears, unplug the box from the wall, wait five seconds and " +
+                        "plug it back in. The port opens when the box starts with the new setting.",
+                ),
+            ],
+            note = "The debugging port is switched on from the network side, so the developer " +
+                "options of the box stay hidden.",
         )
         JioCard {
             Row(
@@ -764,8 +802,12 @@ private fun AllowPage(
                     Text(text = "The box", style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = when {
+                            state.adbPortOpen && state.stbIp.isNotBlank() ->
+                                "${state.stbModel.ifBlank { "The box" }} at ${state.stbIp} has " +
+                                    "opened its debugging port."
                             state.stbIp.isNotBlank() ->
-                                "${state.stbModel.ifBlank { "The box" }} at ${state.stbIp}."
+                                "${state.stbModel.ifBlank { "The box" }} at ${state.stbIp} called " +
+                                    "the phone."
                             state.scanResults.isNotEmpty() ->
                                 "${state.scanResults.size} device(s) answered on the network."
                             else ->
@@ -821,6 +863,8 @@ private fun DonePage(
     onOpenHub: () -> Unit,
     onFinished: () -> Unit,
 ) {
+    var showHelp by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             text = SetupPage.DONE.subtitle,
@@ -860,6 +904,56 @@ private fun DonePage(
         ) {
             Text("Finish the setup")
         }
+
+        TextButton(
+            onClick = { showHelp = !showHelp },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (showHelp) "Hide the notes" else "Something went wrong?")
+        }
+
+        if (showHelp) {
+            TroubleshootingCard()
+        }
+    }
+}
+
+/**
+ * The notes for the things that are known to go wrong, and what to do about them.
+ */
+@Composable
+private fun TroubleshootingCard() {
+    JioCard {
+        Text(text = "If something does not work", style = MaterialTheme.typography.titleSmall)
+        VerticalGap(10.dp)
+        listOf(
+            "The box never calls" to "The phone has to be the hotspot the box is on, the name " +
+                "lookup has to point at the phone, and the box has to start again: unplug it " +
+                "from the wall, wait five seconds, plug it back in.",
+            "The box calls, but the port stays closed" to "The port opens when the box starts " +
+                "again with the new setting. Give it a second power cycle.",
+            "The Settings button does nothing on the television" to "The Jio login sits in front " +
+                "of it. Use MyMusic → Settings → Eject USB → Internal storage → Apps → Settings.",
+            "The voice button asks for a phone number" to "That is the Jio assistant and it " +
+                "wants an account. The setup does not use it.",
+            "The box uses a cable as well as Wi-Fi" to "Pull the cable out for the setup so the " +
+                "box cannot reach the real server behind it.",
+            "The rewrite service cannot be reached" to "The hotspot needs internet for the name " +
+                "server. Let the phone answer the lookup itself when it can.",
+        ).forEach { (title, body) ->
+            Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -889,6 +983,58 @@ private fun ReadyPill(ready: Boolean) {
 
 /** One line of the "on the television" card. */
 data class TvStep(val text: String, val press: String? = null)
+
+/**
+ * The numbers the television needs when the IP settings are set to static.
+ */
+@Composable
+private fun TvNumberCard(state: SetupUiState) {
+    val gateway = state.hotspot.gatewayIpv4 ?: state.hotspot.ipv4.orEmpty()
+    val address = state.hotspot.suggestedBoxAddress
+    val prefix = state.hotspot.prefixLength ?: 24
+    val rows = listOf(
+        "IP address" to address,
+        "Gateway" to gateway,
+        "Network prefix length" to prefix.toString(),
+        "DNS 1" to state.resolverPrimary,
+        "DNS 2" to state.resolverSecondary.ifBlank { "8.8.8.8" },
+    )
+    JioCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(text = "Type these on the television", style = MaterialTheme.typography.titleSmall)
+        }
+        VerticalGap(10.dp)
+        rows.forEach { (label, value) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
 
 /**
  * The card that tells the user exactly what to do on the television.
@@ -947,6 +1093,16 @@ private fun TvInstructionCard(
             )
         }
     }
+}
+
+/**
+ * Opens the NextDNS account page, where a free profile is made.
+ */
+private fun openNextDnsAccount(context: Context) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://my.nextdns.io")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
 }
 
 /**
