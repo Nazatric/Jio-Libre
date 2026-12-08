@@ -142,6 +142,12 @@ jobs:
       - name: Check the Compose icon imports
         run: python3 scripts/check_icon_imports.py app/src
 
+      - name: Check the Kotlin import clashes
+        run: python3 scripts/check_import_clashes.py app/src
+
+      - name: Check the Kotlin brackets
+        run: python3 scripts/check_kotlin_balance.py app/src
+
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 

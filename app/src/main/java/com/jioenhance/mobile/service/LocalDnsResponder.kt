@@ -95,10 +95,11 @@ class LocalDnsResponder(
 
             val question = readQuestion(query)
             if (question == null) continue
-            val (name, type) = question
 
-            val answer = if (type == TYPE_A && rewrittenHosts.any { it.equals(name, ignoreCase = true) }) {
-                buildAnswer(query, target)
+            val rewritten = question.type == TYPE_A &&
+                rewrittenHosts.any { it.equals(question.name, ignoreCase = true) }
+            val answer = if (rewritten) {
+                buildAnswer(query, question, target)
             } else {
                 forward(query)
             }
@@ -135,7 +136,7 @@ class LocalDnsResponder(
     /**
      * Reads the question name and type out of a query.
      */
-    private fun readQuestion(query: ByteArray): Pair<String, Int>? {
+    fun readQuestion(query: ByteArray): DnsQuestion? {
         if (query.size < 12) return null
         val labels = mutableListOf<String>()
         var offset = 12
@@ -152,14 +153,19 @@ class LocalDnsResponder(
         }
         if (offset + 4 > query.size) return null
         val type = ((query[offset].toInt() and 0xFF) shl 8) or (query[offset + 1].toInt() and 0xFF)
-        return labels.joinToString(".") to type
+        return DnsQuestion(labels.joinToString("."), type, offset + 4)
     }
 
     /**
      * Builds the answer for a rewritten name.
      */
-    private fun buildAnswer(query: ByteArray, target: InetAddress): ByteArray {
-        val questionLength = query.size - 12
+    fun buildAnswer(
+        query: ByteArray,
+        question: DnsQuestion,
+        target: InetAddress,
+    ): ByteArray {
+        // The question is copied over unchanged, but nothing after it: a query may carry more.
+        val questionLength = question.endOffset - 12
         val answer = ByteArray(12 + questionLength + 16)
         // The transaction id and the question are copied over unchanged.
         System.arraycopy(query, 0, answer, 0, 12 + questionLength)
@@ -167,7 +173,7 @@ class LocalDnsResponder(
         answer[3] = 0x80.toByte() // recursion available, no error
         answer[6] = 0x00.toByte()
         answer[7] = 0x01.toByte() // one answer
-        var offset = 12 + questionLength
+        val offset = 12 + questionLength
         answer[offset] = 0xC0.toByte() // pointer to the question name
         answer[offset + 1] = 0x0C.toByte()
         answer[offset + 2] = 0x00.toByte()
@@ -186,6 +192,14 @@ class LocalDnsResponder(
         }
         return answer
     }
+
+    /** The part of a query that is asked. */
+    data class DnsQuestion(
+        val name: String,
+        val type: Int,
+        /** Where the question ends inside the query. */
+        val endOffset: Int,
+    )
 
     companion object {
         private const val TAG = "LocalDnsResponder"

@@ -10,11 +10,13 @@ import com.jioenhance.mobile.AppContainer
 import com.jioenhance.mobile.adb.AdbConnectionState
 import com.jioenhance.mobile.data.models.StbModel
 import com.jioenhance.mobile.network.HotspotNetwork
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The state of the home screen.
@@ -112,9 +114,10 @@ class HomeViewModel(
                 stbPort = _uiState.value.port,
             )
             val detected = report.lanConfig?.phoneIpv4
+            val hotspot = withContext(Dispatchers.IO) { HotspotNetwork.detect() }
             _uiState.value = _uiState.value.copy(
                 checking = false,
-                hotspotActive = HotspotNetwork.detect().isHotspot,
+                hotspotActive = hotspot.isHotspot,
                 phoneIpv4 = detected,
                 phonePrefixLength = report.lanConfig?.prefixLength,
                 vpnActive = report.vpnActive,

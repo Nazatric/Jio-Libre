@@ -18,11 +18,13 @@ import com.jioenhance.mobile.network.StbNetworkScanner
 import com.jioenhance.mobile.service.CwmpEventBus
 import com.jioenhance.mobile.service.CwmpServerEvent
 import com.jioenhance.mobile.service.Tr069UnlockService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The pages of the guided setup.
@@ -203,7 +205,7 @@ class SetupWizardViewModel(
     fun refreshHotspot() {
         hotspotJob?.cancel()
         hotspotJob = viewModelScope.launch {
-            val status = HotspotNetwork.detect()
+            val status = withContext(Dispatchers.IO) { HotspotNetwork.detect() }
             _uiState.value = _uiState.value.copy(
                 hotspot = status,
                 message = when {
@@ -536,7 +538,10 @@ class SetupWizardViewModel(
             }
 
             is CwmpServerEvent.Failure -> {
-                _uiState.value = state.copy(log = state.log + event.message)
+                _uiState.value = state.copy(
+                    serverNote = event.message,
+                    log = state.log + event.message,
+                )
             }
 
             else -> Unit

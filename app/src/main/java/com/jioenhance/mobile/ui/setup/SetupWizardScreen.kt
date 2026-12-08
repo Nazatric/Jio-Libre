@@ -3,7 +3,6 @@ package com.jioenhance.mobile.ui.setup
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -104,7 +103,7 @@ fun SetupWizardScreen(
             current = state.pageIndex,
             total = SetupPage.entries.size,
             done = state.donePages,
-            onSelect = viewModel::goToPage,
+            onSelect = { index -> viewModel.goToPage(index) },
         )
 
         AnimatedContent(
@@ -728,6 +727,8 @@ private fun RestartPage(
                     Text(
                         text = if (state.serverRunning) {
                             "The phone is waiting for the box on ports 8443 and 9443."
+                        } else if (state.serverNote.isNotBlank()) {
+                            state.serverNote
                         } else {
                             "Start the listener before you switch the box on."
                         },
@@ -809,7 +810,6 @@ private fun AllowPage(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AllowDialogScene()
-        TvInstructionCard(
         val noPrompt = "If nothing appears, unplug the box from the wall, wait five seconds " +
             "and plug it back in. The port opens when the box starts with the new setting."
         val allowSteps = listOf(
@@ -1155,14 +1155,15 @@ private fun openNextDnsAccount(context: Context) {
  * Opens the network settings of the phone, where the hotspot lives.
  */
 private fun openPhoneSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
+    val intent = Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
         .onFailure {
             runCatching {
                 context.startActivity(
-                    Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    Intent(android.provider.Settings.ACTION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
         }
