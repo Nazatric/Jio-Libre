@@ -405,20 +405,22 @@ private fun ConnectTvPage(state: SetupUiState) {
                 highlighted = 1,
             )
         }
+        val settingsRoute = "Open Settings. If the Settings icon does nothing, the Jio login " +
+            "is in the way: open MyMusic → Settings → Eject USB → Internal storage → Apps → " +
+            "Settings."
+        val connectSteps = listOf(
+            TvStep("Press HOME on the remote."),
+            TvStep(settingsRoute),
+            TvStep("Tap Network & internet, then Wi-Fi."),
+            TvStep("Choose your phone's hotspot and type the hotspot password."),
+        )
+        val connectNote = "You do not need the voice button and you do not need a Jio account: " +
+            "the voice only works with an account, and the setup does not use it. You also do " +
+            "not need the developer options of the box — the setup opens the debugging port " +
+            "from the network side."
         TvInstructionCard(
-            steps = listOf(
-                TvStep("Press HOME on the remote."),
-                TvStep(
-                    "Open Settings. If the Settings icon does nothing, the Jio login is in the way: " +
-                        "open MyMusic → Settings → Eject USB → Internal storage → Apps → Settings.",
-                ),
-                TvStep("Tap Network & internet, then Wi-Fi."),
-                TvStep("Choose your phone's hotspot and type the hotspot password."),
-            ),
-            note = "You do not need the voice button and you do not need a Jio account: the " +
-                "voice only works with an account, and the setup does not use it. You also do " +
-                "not need the developer options of the box — the setup opens the debugging port " +
-                "from the network side.",
+            steps = connectSteps,
+            note = connectNote,
         )
     }
 }
@@ -439,6 +441,8 @@ private fun ReachPhonePage(
     onApplyRewrite: () -> Unit,
     onVerify: () -> Unit,
 ) {
+    var showNextDnsSteps by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             text = SetupPage.REACH_PHONE.subtitle,
@@ -459,9 +463,10 @@ private fun ReachPhonePage(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = "Let the phone answer", style = MaterialTheme.typography.titleSmall)
+                    val explanation = "The phone is the hotspot, so it is also the name server " +
+                        "for the box. If Android lets the app answer DNS, nothing else is needed."
                     Text(
-                        text = "The phone is the hotspot, so it is also the name server for the box. " +
-                            "If Android lets the app answer DNS, nothing else is needed.",
+                        text = explanation,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -518,10 +523,11 @@ private fun ReachPhonePage(
                             text = "Or use a rewrite service",
                             style = MaterialTheme.typography.titleSmall,
                         )
+                        val serviceText = "NextDNS is free. With one rule the name of the Jio " +
+                            "server is answered with the address of this phone, and the box has " +
+                            "to be told to use that name server."
                         Text(
-                            text = "NextDNS is free. With one rule the name of the Jio server is " +
-                                "answered with the address of this phone, and the box has to be told " +
-                                "to use that name server.",
+                            text = serviceText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -570,12 +576,33 @@ private fun ReachPhonePage(
                     Text("Get a free NextDNS profile")
                 }
                 VerticalGap(6.dp)
+                val accountHint = "The profile ID is the six letters under Account in the " +
+                    "NextDNS app. The API key is under Account → API on my.nextdns.io."
                 Text(
-                    text = "The profile ID is the six letters under Account in the NextDNS app. " +
-                        "The API key is under Account → API on my.nextdns.io.",
+                    text = accountHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                VerticalGap(6.dp)
+                TextButton(onClick = { showNextDnsSteps = !showNextDnsSteps }) {
+                    Text(if (showNextDnsSteps) "Hide the steps" else "Show me every step")
+                }
+                if (showNextDnsSteps) {
+                    listOf(
+                        "Open my.nextdns.io and make a free account.",
+                        "Make a profile. Six letters are shown under Account.",
+                        "Copy the six letters into the first box.",
+                        "Under Account → API make a key and copy it into the second box.",
+                        "Come back and press the button below.",
+                    ).forEachIndexed { index, line ->
+                        Text(
+                            text = "${index + 1}. $line",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 2.dp),
+                        )
+                    }
+                }
                 VerticalGap(12.dp)
                 Button(
                     onClick = onApplyRewrite,
@@ -629,22 +656,26 @@ private fun ReachPhonePage(
         }
 
         if (state.localDns == LocalDnsState.RUNNING) {
+            val phoneSteps = listOf(
+                TvStep("Nothing to do on the television. The box will find this phone by itself."),
+            )
+            val phoneNote = "The phone answers the name lookup with its own address."
             TvInstructionCard(
-                steps = listOf(
-                    TvStep("Nothing to do on the television. The box will find this phone by itself."),
-                ),
-                note = "The phone answers the name lookup with its own address.",
+                steps = phoneSteps,
+                note = phoneNote,
             )
         } else if (state.resolverPrimary.isNotBlank()) {
+            val staticSteps = listOf(
+                TvStep("Settings → Network & internet → Wi-Fi → your hotspot → IP settings."),
+                TvStep("Change IP settings from Automatic to Static."),
+                TvStep("Type the numbers below, then save."),
+                TvStep("The box reconnects on its own."),
+            )
+            val staticNote = "Some Jio boxes hide the IP settings. The app tells you what to " +
+                "press in the troubleshooting notes at the end of the setup."
             TvInstructionCard(
-                steps = listOf(
-                    TvStep("Settings → Network & internet → Wi-Fi → your hotspot → IP settings."),
-                    TvStep("Change IP settings from Automatic to Static."),
-                    TvStep("Type the numbers below, then save."),
-                    TvStep("The box reconnects on its own."),
-                ),
-                note = "Some Jio boxes hide the IP settings. The app tells you what to press in the " +
-                    "troubleshooting notes at the end of the setup.",
+                steps = staticSteps,
+                note = staticNote,
             )
             TvNumberCard(state = state)
         }
@@ -669,13 +700,17 @@ private fun RestartPage(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         PowerCycleScene()
+        val restartSteps = listOf(
+            TvStep("Unplug the power from the back of the box."),
+            TvStep("Wait five seconds, then plug it back in."),
+            TvStep("Wait until the picture is back. The box calls the phone while it starts."),
+        )
+        val restartNote = "The box only calls out when it starts, so the unplug is what makes " +
+            "this work. The phone needs internet once, to fetch the certificate the box " +
+            "expects; after that it keeps working without it."
         TvInstructionCard(
-            steps = listOf(
-                TvStep("Unplug the power from the back of the box."),
-                TvStep("Wait five seconds, then plug it back in."),
-                TvStep("Wait until the picture is back. The box calls the phone while it starts."),
-            ),
-            note = "The box only calls out when it starts, so the unplug is what makes this work.",
+            steps = restartSteps,
+            note = restartNote,
         )
         JioCard {
             Row(
@@ -775,17 +810,19 @@ private fun AllowPage(
         )
         AllowDialogScene()
         TvInstructionCard(
-            steps = listOf(
-                TvStep("The box asks: Allow USB debugging?"),
-                TvStep("Tick Always allow from this computer."),
-                TvStep("Press OK with the middle of the remote."),
-                TvStep(
-                    "If nothing appears, unplug the box from the wall, wait five seconds and " +
-                        "plug it back in. The port opens when the box starts with the new setting.",
-                ),
-            ],
-            note = "The debugging port is switched on from the network side, so the developer " +
-                "options of the box stay hidden.",
+        val noPrompt = "If nothing appears, unplug the box from the wall, wait five seconds " +
+            "and plug it back in. The port opens when the box starts with the new setting."
+        val allowSteps = listOf(
+            TvStep("The box asks: Allow USB debugging?"),
+            TvStep("Tick Always allow from this computer."),
+            TvStep("Press OK with the middle of the remote."),
+            TvStep(noPrompt),
+        )
+        val allowNote = "The debugging port is switched on from the network side, so the " +
+            "developer options of the box stay hidden."
+        TvInstructionCard(
+            steps = allowSteps,
+            note = allowNote,
         )
         JioCard {
             Row(
@@ -800,20 +837,20 @@ private fun AllowPage(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = "The box", style = MaterialTheme.typography.titleSmall)
+                    val boxName = state.stbModel.ifBlank { "The box" }
+                    val boxText = when {
+                        state.adbPortOpen && state.stbIp.isNotBlank() ->
+                            "$boxName at ${state.stbIp} has opened its debugging port."
+                        state.stbIp.isNotBlank() ->
+                            "$boxName at ${state.stbIp} called the phone."
+                        state.scanResults.isNotEmpty() ->
+                            "${state.scanResults.size} device(s) answered on the network."
+                        else ->
+                            "The address is not known yet. Wait for the box to call, or look for " +
+                                "it on the network."
+                    }
                     Text(
-                        text = when {
-                            state.adbPortOpen && state.stbIp.isNotBlank() ->
-                                "${state.stbModel.ifBlank { "The box" }} at ${state.stbIp} has " +
-                                    "opened its debugging port."
-                            state.stbIp.isNotBlank() ->
-                                "${state.stbModel.ifBlank { "The box" }} at ${state.stbIp} called " +
-                                    "the phone."
-                            state.scanResults.isNotEmpty() ->
-                                "${state.scanResults.size} device(s) answered on the network."
-                            else ->
-                                "The address is not known yet. Wait for the box to call, or look " +
-                                    "for it on the network."
-                        },
+                        text = boxText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -875,11 +912,12 @@ private fun DonePage(
         JioCard {
             Text(text = "What you can do now", style = MaterialTheme.typography.titleSmall)
             VerticalGap(8.dp)
+            val abilities = "• Remove the advertising and the Jio apps that cannot be closed.\n" +
+                "• Install the apps you want from the phone.\n" +
+                "• Switch off the forced updates so the box stays as it is.\n" +
+                "• Use the remote, the app list and the tools from the TV Hub."
             Text(
-                text = "• Remove the advertising and the Jio apps that cannot be closed.\n" +
-                    "• Install the apps you want from the phone.\n" +
-                    "• Switch off the forced updates so the box stays as it is.\n" +
-                    "• Use the remote, the app list and the tools from the TV Hub.",
+                text = abilities,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -926,21 +964,29 @@ private fun TroubleshootingCard() {
     JioCard {
         Text(text = "If something does not work", style = MaterialTheme.typography.titleSmall)
         VerticalGap(10.dp)
-        listOf(
-            "The box never calls" to "The phone has to be the hotspot the box is on, the name " +
-                "lookup has to point at the phone, and the box has to start again: unplug it " +
-                "from the wall, wait five seconds, plug it back in.",
-            "The box calls, but the port stays closed" to "The port opens when the box starts " +
-                "again with the new setting. Give it a second power cycle.",
-            "The Settings button does nothing on the television" to "The Jio login sits in front " +
-                "of it. Use MyMusic → Settings → Eject USB → Internal storage → Apps → Settings.",
-            "The voice button asks for a phone number" to "That is the Jio assistant and it " +
-                "wants an account. The setup does not use it.",
-            "The box uses a cable as well as Wi-Fi" to "Pull the cable out for the setup so the " +
-                "box cannot reach the real server behind it.",
-            "The rewrite service cannot be reached" to "The hotspot needs internet for the name " +
-                "server. Let the phone answer the lookup itself when it can.",
-        ).forEach { (title, body) ->
+        val noCall = "The phone has to be the hotspot the box is on, the name lookup has to " +
+            "point at the phone, and the box has to start again: unplug it from the wall, wait " +
+            "five seconds, plug it back in."
+        val closedPort = "The port opens when the box starts again with the new setting. Give " +
+            "it a second power cycle."
+        val noSettings = "The Jio login sits in front of it. Use MyMusic → Settings → Eject " +
+            "USB → Internal storage → Apps → Settings."
+        val voiceLogin = "That is the Jio assistant and it wants an account. The setup does not " +
+            "use it."
+        val cable = "Pull the cable out for the setup so the box cannot reach the real server " +
+            "behind it."
+        val noService = "The hotspot needs internet for the name server. Let the phone answer " +
+            "the lookup itself when it can."
+
+        val notes = listOf(
+            Pair("The box never calls", noCall),
+            Pair("The box calls, but the port stays closed", closedPort),
+            Pair("The Settings button does nothing on the television", noSettings),
+            Pair("The voice button asks for a phone number", voiceLogin),
+            Pair("The box uses a cable as well as Wi-Fi", cable),
+            Pair("The rewrite service cannot be reached", noService),
+        )
+        notes.forEach { (title, body) ->
             Column(modifier = Modifier.padding(bottom = 10.dp)) {
                 Text(
                     text = title,

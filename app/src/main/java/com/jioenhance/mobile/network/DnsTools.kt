@@ -107,10 +107,11 @@ object DnsTools {
             offset += 10
             if (offset + dataLength > length) return addresses
             if (type == TYPE_A && dataLength == 4) {
-                addresses += "${data[offset].toInt() and 0xFF}." +
-                    "${data[offset + 1].toInt() and 0xFF}." +
-                    "${data[offset + 2].toInt() and 0xFF}." +
-                    "${data[offset + 3].toInt() and 0xFF}"
+                val first = data[offset].toInt() and 0xFF
+                val second = data[offset + 1].toInt() and 0xFF
+                val third = data[offset + 2].toInt() and 0xFF
+                val fourth = data[offset + 3].toInt() and 0xFF
+                addresses += "$first.$second.$third.$fourth"
             }
             offset += dataLength
         }

@@ -5,7 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewmodelFactory
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.jioenhance.mobile.AppContainer
 import com.jioenhance.mobile.adb.AdbConnectionState
 import com.jioenhance.mobile.network.DnsTools
@@ -267,10 +267,9 @@ class SetupWizardViewModel(
             return
         }
         if (state.profileId.isBlank()) {
-            _uiState.value = _uiState.value.copy(
-                message = "Add the NextDNS profile ID. It is the six characters under Account in " +
-                    "the NextDNS app.",
-            )
+            val hint = "Add the NextDNS profile ID. It is the six characters under Account " +
+                "in the NextDNS app."
+            _uiState.value = _uiState.value.copy(message = hint)
             return
         }
         if (state.apiKey.isBlank()) {
@@ -545,7 +544,7 @@ class SetupWizardViewModel(
     }
 
     companion object {
-        fun factory(container: AppContainer): ViewModelProvider.Factory = viewmodelFactory {
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SetupWizardViewModel(
                     application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]

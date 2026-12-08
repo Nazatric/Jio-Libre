@@ -54,8 +54,8 @@ class LocalDnsResponder(
         } catch (e: SecurityException) {
             return "Android does not allow this app to answer DNS on $bindAddress."
         } catch (e: Exception) {
-            return "The DNS port on $bindAddress is already taken by the phone itself " +
-                "(${e.message ?: e::class.java.simpleName})."
+            val reason = e.message ?: e::class.java.simpleName
+            return "The DNS port on $bindAddress is already taken by the phone itself ($reason)."
         }
 
         socket = bound
